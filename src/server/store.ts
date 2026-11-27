@@ -27,7 +27,7 @@ export async function newWorkspace(db: Database, workspace: string) {
   const env = config();
   await db.transaction(async (query) => {
     if (env.PUBLIC_DEMO === "true") {
-      await charge(query, "workspaces", 30, 3600);
+      await charge(query, "workspaces", 16, 3600);
       await query("DELETE FROM contextai.workspaces WHERE created_at < now() - interval '7 days'");
       await query("DELETE FROM contextai.rate_limits WHERE window_start < now() - interval '2 days'");
     }
@@ -41,10 +41,10 @@ export async function chargeMutation(db: Database, workspace: string, kind: "cha
   await db.transaction(async (query) => {
     await charge(query, `${kind}:${workspace}`, { chat: 12, upload: 4, edit: 30 }[kind], 60);
     if (env.PUBLIC_DEMO === "true" || env.AI_MODE !== "demo") {
-      const hourly = env.AI_MODE === "demo" ? { chat: 240, upload: 30, edit: 500 } : { chat: 24, upload: 4, edit: 500 };
+      const hourly = env.AI_MODE === "demo" ? { chat: 240, upload: 10, edit: 500 } : { chat: 16, upload: 4, edit: 500 };
       await charge(query, `global:${kind}:hour`, hourly[kind], 3600);
       if (env.AI_MODE !== "demo" && kind !== "edit") {
-        await charge(query, `global:${kind}:day`, kind === "chat" ? 96 : 12, 86400);
+        await charge(query, `global:${kind}:day`, kind === "chat" ? 48 : 8, 86400);
       }
     }
   });
@@ -211,7 +211,8 @@ export async function metrics(query: Query, workspace: string): Promise<Metrics>
       FROM contextai.messages WHERE workspace = $1`, [workspace]),
     query<Metrics["activity"][number]>(`
       SELECT to_char(days.day, 'YYYY-MM-DD') AS day, count(m.id)::int AS count
-      FROM generate_series((now() AT TIME ZONE 'UTC')::date - 6, (now() AT TIME ZONE 'UTC')::date, interval '1 day') AS days(day)
+      FROM generate_series(((now() AT TIME ZONE 'UTC')::date - 6)::timestamp,
+        (now() AT TIME ZONE 'UTC')::date::timestamp, interval '1 day') AS days(day)
       LEFT JOIN contextai.messages m ON m.workspace = $1 AND m.created_at >= days.day AT TIME ZONE 'UTC'
         AND m.created_at < (days.day + interval '1 day') AT TIME ZONE 'UTC'
       GROUP BY days.day ORDER BY days.day`, [workspace]),

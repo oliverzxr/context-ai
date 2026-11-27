@@ -59,8 +59,8 @@ export async function openDatabase(url?: string, directory = "memory://"): Promi
     import("@electric-sql/pglite"),
     import("@electric-sql/pglite-pgvector"),
   ]);
-  const path = directory === "memory://" ? directory : resolve(directory);
-  if (path !== "memory://") await mkdir(dirname(path), { recursive: true });
+  const path = directory === "memory://" ? directory : resolve(/* turbopackIgnore: true */ directory);
+  if (path !== "memory://") await mkdir(/* turbopackIgnore: true */ dirname(path), { recursive: true });
   const engine = await PGlite.create(path, { extensions: { vector } });
   await engine.exec(schema);
   return {

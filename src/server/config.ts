@@ -2,7 +2,8 @@ import { z } from "zod";
 
 const envSchema = z.object({
   AI_MODE: z.enum(["demo", "gemini", "gateway"]).default("demo"),
-  DATABASE_URL: z.url().optional(),
+  DATABASE_URL: z.preprocess((value) => value === "" ? undefined : value, z.url().optional()),
+  POSTGRES_URL: z.preprocess((value) => value === "" ? undefined : value, z.url().optional()),
   DATA_DIRECTORY: z.string().default(".data/contextai"),
   GOOGLE_GENERATIVE_AI_API_KEY: z.string().min(1).optional(),
   AI_GATEWAY_API_KEY: z.string().min(1).optional(),
@@ -16,7 +17,13 @@ export function config() {
   const result = envSchema.safeParse(process.env);
   if (!result.success) throw new Error("Invalid ContextAI environment configuration.");
   const env = result.data;
-  if ((process.env.VERCEL === "1" || env.PUBLIC_DEMO === "true") && !env.DATABASE_URL) {
+  const connection = env.DATABASE_URL ?? env.POSTGRES_URL;
+  const url = connection ? new URL(connection) : undefined;
+  if (url && !["postgres:", "postgresql:"].includes(url.protocol)) {
+    throw new Error("ContextAI requires a PostgreSQL connection URL.");
+  }
+  if (url && process.env.VERCEL === "1") url.searchParams.set("sslmode", "verify-full");
+  if ((process.env.VERCEL === "1" || env.PUBLIC_DEMO === "true") && !url) {
     throw new Error("Hosted ContextAI requires DATABASE_URL.");
   }
   if (env.AI_MODE !== "demo" && !env.GOOGLE_GENERATIVE_AI_API_KEY) {
@@ -25,7 +32,7 @@ export function config() {
   if (env.AI_MODE === "gateway" && !env.AI_GATEWAY_API_KEY && !process.env.VERCEL) {
     throw new Error("Gateway mode requires AI_GATEWAY_API_KEY or Vercel OIDC.");
   }
-  return env;
+  return { ...env, DATABASE_URL: url?.href };
 }
 
 export const LIMITS = {

@@ -18,8 +18,8 @@ export function usableLine(line: string, sourceCount: number) {
 }
 
 export function finalizeAnswer(lines: string[], sources: Evidence[]): Answer | null {
-  if (!lines.length) return null;
-  const text = lines.join("\n\n");
+  const text = lines.map((line) => usableLine(line, sources.length)).filter(Boolean).join("\n\n");
+  if (!text) return null;
   const indices = [...new Set([...text.matchAll(/\[(\d+)\]/g)].map((match) => Number(match[1])))];
   return {
     content: text.replace(/\[(\d+)\]/g, (_, value) => `[${indices.indexOf(Number(value)) + 1}]`),
@@ -42,7 +42,8 @@ export function extractiveAnswer(question: string, evidence: Evidence[]) {
   if (!best || best.hits < Math.min(2, words.length)) return null;
   const nearby = candidates.find((candidate) => candidate !== best && candidate.index === best.index && candidate.hits >= 2);
   const chosen = [best, ...(nearby ? [nearby] : [])];
-  return finalizeAnswer(chosen.map(({ line, index }) => `${line} [${index + 1}]`), evidence);
+  return finalizeAnswer(chosen.map(({ line, index }) =>
+    `${line.replace(/\[(\d+)\]/g, "($1)")} [${index + 1}]`), evidence);
 }
 
 async function modelAnswer(question: string, evidence: Evidence[], settings: Settings, history: Message[],
