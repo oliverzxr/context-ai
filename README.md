@@ -71,12 +71,16 @@ To run generative RAG, use a separate database or data directory, set `AI_MODE=g
 
 Google documents free text usage for these models, subject to project quotas, eligible regions, and data-use terms. Use synthetic documents on the free tier. Vercel documents a USD 5 monthly Gateway credit on eligible free accounts and may require account verification. Direct Gemini is the default recommendation for provider-backed local testing. The public hosting configuration uses demo mode to avoid provider spend. [AI SDK Google provider](https://ai-sdk.dev/providers/ai-sdk-providers/google) · [Gemini pricing](https://ai.google.dev/gemini-api/docs/pricing) · [Gemini rate limits](https://ai.google.dev/gemini-api/docs/rate-limits) · [AI Gateway pricing](https://vercel.com/docs/ai-gateway/pricing)
 
+### Verify Gemini on the free tier
+
+Create an API key in [Google AI Studio](https://aistudio.google.com/apikey) under a **Free** project with billing disabled. Save it as `GOOGLE_GENERATIVE_AI_API_KEY` in the Git-ignored `.env.local` file. Keep the key server-side. Then run `npm run build` and `npm run test:gemini`. The opt-in smoke test starts the production build with a temporary in-memory workspace, indexes two fictional policies, and checks a streamed citation, a contextual follow-up, and a persisted human handoff for a missing policy. It makes live Google requests and runs only when explicitly invoked. [Gemini API key setup](https://ai.google.dev/gemini-api/docs/api-key)
+
 ## Security and operating limits
 
 - Workspace sessions use randomly generated opaque cookies. Only their hashes are stored. Workspace scope is included in reads and writes and enforced in parent-child foreign keys. The application uses server-side database access. RLS is enabled without public policies.
 - Retrieved passages are untrusted data. The importer filters obvious instruction-like content, generation has no tools, and the response processor accepts only paragraphs that cite assigned source IDs. A valid citation ID establishes provenance. Checking whether every claim follows from the evidence still requires evaluation.
 - Files are limited to 2 MB, 25 PDF pages, 24,000 characters, and 48 passages. A workspace can hold 10 documents, 50 conversations, and 60 messages per thread. Model calls have input bounds, a generation timeout, a 500-token output cap, and no SDK retries.
-- Per-workspace write limits are enforced in PostgreSQL. Public mode additionally limits new workspaces to 16 per hour, replies to 240 per hour, and uploads to 10 per hour in demo mode. Hosted generative mode is capped independently at 16 chat turns per hour, 48 per day, and eight uploads per day across workspaces. Public sessions expire after seven days. Expired data is removed when new workspaces are created.
+- Per-workspace write limits are enforced in PostgreSQL. Vercel automatically applies public limits. Demo mode allows up to 16 new workspaces, 240 replies, and 10 uploads per hour across the app. Generative mode allows 4 chat turns per minute, 16 per hour, and 48 per day. It also caps uploads at 2 per minute, 4 per hour, and 8 per day, with up to 96 document passages embedded per day. Public sessions expire after seven days. Expired data is removed when new workspaces are created.
 - Historical citations store source excerpts. Deleting a document removes it from future retrieval. Existing transcripts retain their citation snapshots.
 
 ## Deploy a personal demo

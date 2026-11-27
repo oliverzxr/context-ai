@@ -106,8 +106,9 @@ async function streamReply(db: Database, workspace: string, id: string, request:
         if (!signal.aborted) sink.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
       };
       try {
-        const current = await store.thread(db.query, workspace, id);
-        const settings = await store.settings(db.query, workspace);
+        const [current, settings] = await Promise.all([
+          store.thread(db.query, workspace, id), store.settings(db.query, workspace),
+        ]);
         const preceding = current.messages.findLast((message) => message.role === "visitor");
         const followUp = /^(and |what about |how about |what if |e se )/i.test(content) && preceding;
         const search = followUp && config().AI_MODE !== "demo" ? `${preceding.content}\n${content}` : content;
@@ -145,6 +146,7 @@ async function upload(db: Database, workspace: string, request: NextRequest) {
   const existing = await db.query(`SELECT id FROM contextai.documents WHERE workspace = $1 AND digest = $2`,
     [workspace, document.digest]);
   if (existing.length) throw new AppError(409, "duplicate_file", "This document is already indexed.");
+  await store.chargeDocumentEmbeddings(db.query, document.passages.length);
   const vectors = await embeddings(document.passages.map((passage) => passage.content), "document", request.signal);
   return json(await store.importDocument(db, workspace, document, vectors), 201);
 }

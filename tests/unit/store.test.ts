@@ -54,4 +54,11 @@ describe("workspace persistence", () => {
     expect(attempts.flatMap((attempt) => attempt.status === "rejected" ? [attempt.reason.code] : []))
       .toEqual(["rate_limited", "rate_limited"]);
   });
+
+  it("rejects an oversized passage batch before charging the first request", async () => {
+    const bucket = randomUUID();
+    await expect(store.charge(db.query, bucket, 4, 3600, 5)).rejects.toMatchObject({ code: "rate_limited" });
+    await expect(store.charge(db.query, bucket, 4, 3600, 4)).resolves.toBeUndefined();
+    await expect(store.charge(db.query, bucket, 4, 3600)).rejects.toMatchObject({ code: "rate_limited" });
+  });
 });

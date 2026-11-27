@@ -15,12 +15,14 @@ const busy = () => new AppError(409, "conversation_busy", "A reply is already in
 export async function charge(query: Query, bucket: string, limit: number, seconds: number, cost = 1) {
   const now = Math.floor(Date.now() / 1000);
   const remaining = seconds - now % seconds;
+  const limitReached = () => new AppError(429, "rate_limited", "Usage limit reached. Please try again later.", remaining);
+  if (cost > limit) throw limitReached();
   const window = new Date((now - now % seconds) * 1000).toISOString();
   const rows = await query(`
     INSERT INTO contextai.rate_limits AS r (bucket, window_start, used) VALUES ($1, $2, $3)
     ON CONFLICT (bucket, window_start) DO UPDATE SET used = r.used + EXCLUDED.used
     WHERE r.used + EXCLUDED.used <= $4 RETURNING used`, [bucket, window, cost, limit]);
-  if (!rows.length) throw new AppError(429, "rate_limited", "Usage limit reached. Please try again later.", remaining);
+  if (!rows.length) throw limitReached();
 }
 
 export async function newWorkspace(db: Database, workspace: string) {
@@ -44,10 +46,15 @@ export async function chargeMutation(db: Database, workspace: string, kind: "cha
       const hourly = env.AI_MODE === "demo" ? { chat: 240, upload: 10, edit: 500 } : { chat: 16, upload: 4, edit: 500 };
       await charge(query, `global:${kind}:hour`, hourly[kind], 3600);
       if (env.AI_MODE !== "demo" && kind !== "edit") {
+        await charge(query, `global:${kind}:minute`, kind === "chat" ? 4 : 2, 60);
         await charge(query, `global:${kind}:day`, kind === "chat" ? 48 : 8, 86400);
       }
     }
   });
+}
+
+export async function chargeDocumentEmbeddings(query: Query, passages: number) {
+  if (config().AI_MODE !== "demo") await charge(query, "global:document-passages:day", 96, 86400, passages);
 }
 
 export const conversations = (query: Query, workspace: string) => query<Conversation>(`

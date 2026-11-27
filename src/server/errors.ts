@@ -6,7 +6,17 @@ export class AppError extends Error {
 
 export function publicError(error: unknown) {
   if (error instanceof AppError) return error;
+  if (APICallError.isInstance(error) && error.statusCode === 429) {
+    return new AppError(429, "provider_rate_limited", "The AI provider’s quota is temporarily unavailable. Try again later.", 60);
+  }
   // Provider and database errors can contain URLs, tokens or customer text.
-  console.error("ContextAI request failed.", error instanceof Error ? error.name : "UnknownError");
+  const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
+  const safeCode = typeof code === "string" && /^[A-Z_0-9]{2,48}$/.test(code) ? code : undefined;
+  console.error("ContextAI request failed.", {
+    name: error instanceof Error ? error.name : "UnknownError",
+    code: safeCode,
+    upstreamStatus: APICallError.isInstance(error) ? error.statusCode : undefined,
+  });
   return new AppError(500, "internal_error", "Something went wrong. Try again in a moment.");
 }
+import { APICallError } from "ai";

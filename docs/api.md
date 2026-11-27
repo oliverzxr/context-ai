@@ -50,7 +50,7 @@ Before streaming starts, errors use the HTTP status and shape below. A rate-limi
 | `413` | Body, file, page, or extracted-text limit exceeded |
 | `415` | Unsupported file extension or request media type |
 | `422` | Unreadable PDF, invalid text encoding, or no indexable text |
-| `429` | Rate or consumption quota reached |
+| `429` | Application or provider quota reached |
 | `500` | Unexpected server or provider failure |
 
 ## Run a request locally
