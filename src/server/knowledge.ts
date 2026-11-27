@@ -70,8 +70,11 @@ export async function extract(file: File): Promise<ExtractedDocument> {
   let pages: Passage[];
 
   if (format === "pdf") {
+    // Initialize the Node canvas globals before loading PDF.js.
+    const { CanvasFactory, getData } = await import("pdf-parse/worker");
     const { PDFParse } = await import("pdf-parse");
-    const parser = new PDFParse({ data: bytes, isEvalSupported: false, useSystemFonts: false });
+    PDFParse.setWorker(getData());
+    const parser = new PDFParse({ data: bytes, CanvasFactory, isEvalSupported: false, useSystemFonts: false });
     try {
       const { total } = await parser.getInfo();
       if (total > LIMITS.pages) throw new AppError(413, "too_many_pages", "PDFs must have 25 pages or fewer.");

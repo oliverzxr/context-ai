@@ -2,9 +2,13 @@
 
 ContextAI is an evidence-first support inbox. It answers questions from a company’s knowledge base, shows which passages support each reply, and sends questions it cannot answer to a human queue.
 
+[Open the live demo](https://context-ai-flax.vercel.app)
+
 ![ContextAI inbox with a conversation and its cited evidence](docs/screenshots/inbox.png)
 
 ## Try the demo
+
+The [hosted demo](https://context-ai-flax.vercel.app) runs on Vercel Hobby and Supabase Free. It uses fictional data and extractive replies.
 
 Install [Node.js 24](https://nodejs.org/) and run the following commands from the repository root.
 
