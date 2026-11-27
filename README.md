@@ -57,7 +57,7 @@ The UI uses Next.js 16.4, React 19.3, Tailwind 4.3, Manrope, and Space Grotesk. 
 
 Run `docker compose up -d` for local PostgreSQL 17 with pgvector. Copy `.env.example` to `.env.local`, set the example local `DATABASE_URL`, and restart Next.js. The application initializes the private `contextai` schema and pgvector extension on first use. Use a fresh project or a database where `vector` is already installed in the `extensions` schema.
 
-For serverless hosting, use a dedicated **Supabase Free** project and its Supavisor transaction pooler on port 6543. Use SSL verification and a database connection able to initialize the schema. ContextAI uses unnamed queries with bound parameters. The same query and transaction interfaces run against PGlite and native PostgreSQL. [Supabase connection guide](https://supabase.com/docs/guides/database/connecting-to-postgres) · [Supabase Free limits](https://supabase.com/pricing) · [PGlite extensions](https://pglite.dev/extensions/)
+For serverless hosting, use a dedicated **Supabase Free** project and its Supavisor transaction pooler on port 6543. ContextAI verifies the server hostname and certificate chain using the published Supabase root CA, and uses unnamed queries with bound parameters. Connect with a database role that can initialize the schema. The same query and transaction interfaces run against PGlite and native PostgreSQL. [Supabase connection guide](https://supabase.com/docs/guides/database/connecting-to-postgres) · [Supabase TLS verification](https://supabase.com/docs/guides/platform/ssl-enforcement) · [Supabase Free limits](https://supabase.com/pricing) · [PGlite extensions](https://pglite.dev/extensions/)
 
 ## AI modes
 

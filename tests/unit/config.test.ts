@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { config } from "@/server/config";
+import { postgresConnection } from "@/server/db";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -24,5 +25,15 @@ describe("hosting guardrails", () => {
     vi.stubEnv("GOOGLE_GENERATIVE_AI_API_KEY", "");
     expect(config().AI_MODE).toBe("demo");
     expect(config().GOOGLE_GENERATIVE_AI_API_KEY).toBeUndefined();
+  });
+
+  it("verifies Supabase with its vendor CA and retains ordinary connection URLs", () => {
+    const supabaseUrl = "postgresql://aws-0-us-east-1.pooler.supabase.com:6543/postgres?sslmode=no-verify";
+    expect(postgresConnection(supabaseUrl)).toMatchObject({
+      connectionString: supabaseUrl.split("?")[0],
+      ssl: { ca: expect.stringContaining("BEGIN CERTIFICATE"), rejectUnauthorized: true },
+    });
+    const localUrl = "postgresql://localhost:5432/contextai";
+    expect(postgresConnection(localUrl)).toEqual({ connectionString: localUrl });
   });
 });
