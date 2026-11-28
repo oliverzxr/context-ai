@@ -18,11 +18,21 @@ const messageSchema = z.object({ content: string(LIMITS.messageLength) }).strict
 const statusSchema = z.object({ status: z.enum(["open", "waiting", "resolved"]) }).strict();
 const settingsSchema = z.object({ name: string(32), instructions: string(LIMITS.instructions), autoHandoff: z.boolean() }).strict();
 const json = (data: unknown, status = 200) => NextResponse.json(data, { status, headers: { "Cache-Control": "no-store" } });
+const loopbackHost = /^(localhost|127\.0\.0\.1|\[::1\])(?::(\d{1,5}))?$/i;
 
-function forbidCrossOrigin(request: NextRequest) {
+export function forbidCrossOrigin(request: NextRequest) {
   const origin = request.headers.get("origin");
   const fetchSite = request.headers.get("sec-fetch-site");
-  if (fetchSite === "cross-site" || (origin && origin !== request.nextUrl.origin)) {
+  const { nextUrl } = request;
+  const host = request.headers.get("host")?.match(loopbackHost);
+  let expectedOrigin = nextUrl.origin;
+  // Next.js can normalize a loopback URL to localhost internally.
+  if (nextUrl.protocol === "http:" && loopbackHost.test(nextUrl.hostname) && host &&
+      (host[2] ?? "80") === (nextUrl.port || "80")) {
+    const port = nextUrl.port ? `:${nextUrl.port}` : "";
+    expectedOrigin = `http://${host[1].toLowerCase()}${port}`;
+  }
+  if (fetchSite === "cross-site" || (origin && origin !== expectedOrigin)) {
     throw new AppError(403, "origin_forbidden", "This request must come from the ContextAI workspace.");
   }
 }

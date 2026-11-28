@@ -14,7 +14,7 @@ export function usableLine(line: string, sourceCount: number) {
   const trimmed = line.trim();
   const ids = [...trimmed.matchAll(/\[(\d+)\]/g)].map((match) => Number(match[1]));
   const claim = trimmed.replace(/\[\d+\]/g, "").trim();
-  return trimmed.length <= 700 && /\[\d+\]$/.test(trimmed) && ids.length > 0 &&
+  return trimmed.length <= 700 && /\[\d+\][.!?。！？]?$/.test(trimmed) && ids.length > 0 &&
     /\p{L}/u.test(claim) && !/^INSUFFICIENT[.!]?$/i.test(claim) &&
     ids.every((id) => id > 0 && id <= sourceCount) ? trimmed : null;
 }
@@ -71,7 +71,7 @@ Operator settings: ${JSON.stringify(settings.instructions)}`,
     }),
     maxOutputTokens: LIMITS.outputTokens,
     maxRetries: 0,
-    abortSignal: AbortSignal.any([signal, AbortSignal.timeout(25_000)]),
+    abortSignal: AbortSignal.any([signal, AbortSignal.timeout(34_000)]),
     providerOptions: { google: { thinkingConfig: { thinkingLevel: "minimal" } } },
     onError: ({ error }) => { providerError = error; },
   });

@@ -52,6 +52,7 @@ Before streaming starts, errors use the HTTP status and shape below. A rate-limi
 | `422` | Unreadable PDF, invalid text encoding, or no indexable text |
 | `429` | Application or provider quota reached |
 | `500` | Unexpected server or provider failure |
+| `504` | AI provider deadline exceeded before streaming. During streaming this is reported as `provider_timeout`. |
 
 ## Run a request locally
 

@@ -45,10 +45,11 @@ export async function embeddings(values: string[], kind: "document" | "query", s
   const inputs = isV2 ? values.map((text) => kind === "query"
     ? `task: question answering | query: ${text}`
     : `title: none | text: ${text}`) : values;
+  const deadline = AbortSignal.timeout(15_000);
   const options = {
     model: google.embedding(env.GEMINI_EMBEDDING_MODEL),
     maxRetries: 0,
-    abortSignal: signal ? AbortSignal.any([signal, AbortSignal.timeout(12_000)]) : AbortSignal.timeout(12_000),
+    abortSignal: signal ? AbortSignal.any([signal, deadline]) : deadline,
     providerOptions: {
       google: {
         outputDimensionality: LIMITS.dimensions,

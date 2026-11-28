@@ -6,6 +6,9 @@ export class AppError extends Error {
 
 export function publicError(error: unknown) {
   if (error instanceof AppError) return error;
+  if (error instanceof DOMException && error.name === "TimeoutError") {
+    return new AppError(504, "provider_timeout", "The AI provider took too long to respond. Try again in a moment.");
+  }
   if (APICallError.isInstance(error) && error.statusCode === 429) {
     return new AppError(429, "provider_rate_limited", "The AI provider’s quota is temporarily unavailable. Try again later.", 60);
   }
