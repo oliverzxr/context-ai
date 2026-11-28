@@ -128,6 +128,10 @@ test("opens the inbox and evidence on mobile without horizontal overflow", async
   await expect(page.getByRole("figure")).toContainText("original packaging");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   await capture(page, "mobile-inbox", true);
+  await page.getByRole("button", { name: "Back to conversation", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Source 1, Returns & exchanges.md" })).toBeFocused();
   await page.getByRole("button", { name: "Back to conversations" }).click();
   await expect(page.getByRole("textbox", { name: "Search conversations" })).toBeVisible();
+  await page.getByRole("button", { name: /Jamie Park/ }).click();
+  await expect(page.getByRole("heading", { name: "Jamie Park", exact: true })).toBeFocused();
 });

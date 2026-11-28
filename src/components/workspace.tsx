@@ -1,22 +1,24 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ArrowUpRight, BarChart3, BookOpen, ChevronRight, CircleHelp, Inbox as InboxIcon, Layers2, Settings2, X } from "lucide-react";
+import { ArrowUpRight, BarChart3, BookOpen, ChevronRight, CircleHelp, Inbox as InboxIcon, Layers2, Settings2 } from "lucide-react";
 import type { Conversation, DocumentRecord, Metrics, Settings, Status, Thread, Workspace } from "@/lib/contracts";
 import { api, loadWorkspace, streamMessage } from "@/lib/client";
 import { Inbox } from "./inbox";
-import { Brand } from "./ui";
+import { Brand, Notice } from "./ui";
+import { useThemeEnvironment } from "./theme";
 import { AgentSettings, BootstrapState, Dashboard, Library } from "./views";
 
 const navigation = {
-  inbox: { title: "Inbox", icon: InboxIcon, description: "Review replies, check their sources, and step in when needed." },
-  knowledge: { title: "Knowledge", icon: BookOpen, description: "Manage the documents your agent uses to answer questions." },
-  insights: { title: "Insights", icon: BarChart3, description: "Track queue health and how often the agent replies with evidence." },
-  agent: { title: "Agent settings", icon: Settings2, description: "Configure the support agent for this workspace." },
+  inbox: { title: "Inbox", heading: "Inbox", icon: InboxIcon, description: "Review support conversations and the evidence behind replies." },
+  knowledge: { title: "Knowledge", heading: "Knowledge base", icon: BookOpen, description: "Manage the documents your agent can cite in a reply." },
+  insights: { title: "Insights", heading: "Insights", icon: BarChart3, description: "Track support volume, queue health, and cited replies." },
+  agent: { title: "Agent settings", heading: "Agent settings", icon: Settings2, description: "Configure the support agent and your workspace appearance." },
 };
 type View = keyof typeof navigation;
 
 export function WorkspaceApp() {
+  useThemeEnvironment();
   const [view, setView] = useState<View>("inbox");
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [booting, setBooting] = useState(true);
@@ -86,15 +88,16 @@ export function WorkspaceApp() {
     setNotice("");
     setError("");
     if (next === "insights") void refreshMetrics();
+    requestAnimationFrame(() => document.getElementById("page-title")?.focus({ preventScroll: true }));
   }
 
   function select(id: string) {
-    if (id === workspace?.thread?.id) return;
-    void run(async () => { recordThread(await api<Thread>(`conversations/${id}`)); });
+    if (id === workspace?.thread?.id) return Promise.resolve(true);
+    return run(async () => { recordThread(await api<Thread>(`conversations/${id}`)); });
   }
 
   function create() {
-    void run(async () => { recordThread(await api<Thread>("conversations", "POST")); });
+    return run(async () => { recordThread(await api<Thread>("conversations", "POST")); });
   }
 
   async function send(content: string, operator: boolean) {
@@ -153,36 +156,38 @@ export function WorkspaceApp() {
   const mode = workspace?.mode;
   const demo = mode === "demo";
   const viewInfo = navigation[view];
+  const waiting = workspace?.conversations.filter((item) => item.status === "waiting").length ?? 0;
   return <div className="app-shell">
     <a className="skip-link" href="#main">Skip to content</a>
     <aside className="sidebar">
       <div className="brand"><Brand /><span>Context<span>AI</span></span></div>
-      <div className="workspace-label"><span className="workspace-mark"><Layers2 size={17} /></span>
-        <span><strong>{demo ? "Fieldwork Supply" : "Support workspace"}</strong><small>{demo ? "Sample workspace" : "Your workspace"}</small></span></div>
+      <div className="workspace-label"><span className="workspace-mark"><Layers2 size={15} aria-hidden="true" /></span>
+        <span><strong>{demo ? "Fieldwork Supply" : "Support workspace"}</strong>
+          <small>{demo ? "Sample workspace" : "Browser workspace"}</small></span></div>
+      <p className="nav-heading">Workspace</p>
       <nav className="nav" aria-label="Workspace">
         {(Object.keys(navigation) as View[]).map((key) => {
           const { icon: Icon, title } = navigation[key];
           return <button type="button" key={key} className={view === key ? "selected" : ""} aria-current={view === key ? "page" : undefined}
             onClick={() => navigate(key)} disabled={busy || !workspace}><Icon size={18} aria-hidden="true" /><span>{title}</span>
-            {key === "inbox" && !!workspace?.conversations.filter((item) => item.status === "waiting").length &&
-              <span className="nav-count">{workspace.conversations.filter((item) => item.status === "waiting").length}</span>}
+            {key === "inbox" && waiting > 0 && <span className="nav-count" title={`${waiting} need human review`}>{waiting}</span>}
           </button>;
         })}
       </nav>
       <a className="sidebar-link" href="https://github.com/oliverzxr/context-ai" target="_blank" rel="noreferrer" aria-label="Project guide on GitHub">
-        <CircleHelp size={17} /> <span>Project guide</span> <ArrowUpRight size={14} />
+        <CircleHelp size={17} aria-hidden="true" /> <span>Project guide</span> <ArrowUpRight size={14} aria-hidden="true" />
       </a>
     </aside>
     <div className="app-main">
       <header className="topbar">
-        <div className="breadcrumbs"><span>Workspace</span><ChevronRight size={14} /><strong>{viewInfo.title}</strong></div>
+        <div className="breadcrumbs"><span>{demo ? "Fieldwork Supply" : "Workspace"}</span><ChevronRight size={13} aria-hidden="true" /><strong>{viewInfo.title}</strong></div>
         {mode && <span className={`mode-tag ${demo ? "demo" : "live"}`} title={demo ? "Example data and local extractive replies" : "Provider-backed generation"}>
-          <span />{demo ? "Demo mode" : mode === "gemini" ? "Gemini API" : "AI Gateway"}</span>}
+          <span aria-hidden="true" />{demo ? "Demo mode" : mode === "gemini" ? "Gemini API" : "AI Gateway"}</span>}
       </header>
-      <main className="main-content" id="main">
-        <div className="page-heading"><h1>{viewInfo.title}</h1><p>{viewInfo.description}</p></div>
-        {error && <div className="notice error" role="alert"><span>{error}</span><button type="button" className="icon-button" aria-label="Dismiss error" onClick={() => setError("")}><X size={16} /></button></div>}
-        {notice && <div className="notice success" role="status"><span>{notice}</span><button type="button" className="icon-button" aria-label="Dismiss notice" onClick={() => setNotice("")}><X size={16} /></button></div>}
+      <main className="main-content" id="main" tabIndex={-1}>
+        <div className="page-heading"><h1 id="page-title" tabIndex={-1}>{viewInfo.heading}</h1><p>{viewInfo.description}</p></div>
+        {error && <Notice type="error" text={error} dismiss={() => setError("")} />}
+        {notice && <Notice type="success" text={notice} dismiss={() => setNotice("")} />}
         {!workspace ? <BootstrapState loading={booting} retry={() => void retry()} /> : <>
           {view === "inbox" && <Inbox conversations={workspace.conversations} thread={workspace.thread} settings={workspace.settings} demo={demo}
             busy={busy} pending={pending} select={select} create={create} send={send} status={updateStatus} openLibrary={() => navigate("knowledge")} />}
