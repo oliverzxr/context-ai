@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ArrowUpRight, BarChart3, BookOpen, ChevronRight, CircleHelp, Inbox as InboxIcon, Layers2, Settings2 } from "lucide-react";
+import { ArrowUpRight, BarChart3, BookOpen, ChevronDown, ChevronRight, CircleHelp, Inbox as InboxIcon, Layers2, PanelLeftClose, PanelLeftOpen, Settings2 } from "lucide-react";
 import type { Conversation, DocumentRecord, Metrics, Settings, Status, Thread, Workspace } from "@/lib/contracts";
 import { api, loadWorkspace, streamMessage } from "@/lib/client";
 import { Inbox } from "./inbox";
@@ -10,9 +10,9 @@ import { useThemeEnvironment } from "./theme";
 import { AgentSettings, BootstrapState, Dashboard, Library } from "./views";
 
 const navigation = {
-  inbox: { title: "Inbox", heading: "Inbox", icon: InboxIcon, description: "Review support conversations and the evidence behind replies." },
+  inbox: { title: "Inbox", heading: "Inbox", icon: InboxIcon, description: "Review conversations and the sources behind agent replies." },
   knowledge: { title: "Knowledge", heading: "Knowledge base", icon: BookOpen, description: "Manage the documents your agent can cite in a reply." },
-  insights: { title: "Insights", heading: "Insights", icon: BarChart3, description: "Track support volume, queue health, and cited replies." },
+  insights: { title: "Insights", heading: "Insights", icon: BarChart3, description: "Track support activity and how often the agent finds evidence." },
   agent: { title: "Agent settings", heading: "Agent settings", icon: Settings2, description: "Configure the support agent and your workspace appearance." },
 };
 type View = keyof typeof navigation;
@@ -28,6 +28,7 @@ export function WorkspaceApp() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [pending, setPending] = useState<{ content: string; draft: string } | null>(null);
+  const [railCollapsed, setRailCollapsed] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -128,7 +129,7 @@ export function WorkspaceApp() {
   }
 
   function upload(file: File) {
-    void run(async () => {
+    return run(async () => {
       const body = new FormData();
       body.set("file", file);
       const document = await api<DocumentRecord>("documents", "POST", body);
@@ -146,7 +147,7 @@ export function WorkspaceApp() {
   }
 
   function save(settings: Settings) {
-    void run(async () => {
+    return run(async () => {
       const saved = await api<Settings>("settings", "PUT", settings);
       setWorkspace((current) => current && ({ ...current, settings: saved }));
       setNotice("Agent settings saved.");
@@ -157,19 +158,36 @@ export function WorkspaceApp() {
   const demo = mode === "demo";
   const viewInfo = navigation[view];
   const waiting = workspace?.conversations.filter((item) => item.status === "waiting").length ?? 0;
-  return <div className="app-shell">
+  const workspaceName = demo ? "Fieldwork Supply" : "Support workspace";
+  return <div className="app-shell" data-view={view} data-rail={railCollapsed ? "compact" : "full"}>
     <a className="skip-link" href="#main">Skip to content</a>
     <aside className="sidebar">
-      <div className="brand"><Brand /><span>Context<span>AI</span></span></div>
-      <div className="workspace-label"><span className="workspace-mark"><Layers2 size={15} aria-hidden="true" /></span>
-        <span><strong>{demo ? "Fieldwork Supply" : "Support workspace"}</strong>
-          <small>{demo ? "Sample workspace" : "Browser workspace"}</small></span></div>
+      <div className="brand-row">
+        <div className="brand" aria-label="ContextAI"><Brand /><span>Context<span>AI</span></span></div>
+        <button className="icon-button rail-toggle" type="button" aria-controls="workspace-nav" aria-expanded={!railCollapsed}
+          aria-label={railCollapsed ? "Expand sidebar" : "Collapse sidebar"} title={railCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+          onClick={() => setRailCollapsed((collapsed) => !collapsed)}>
+          {railCollapsed ? <PanelLeftOpen size={16} aria-hidden="true" /> : <PanelLeftClose size={16} aria-hidden="true" />}
+        </button>
+      </div>
+      {mode && <details className="workspace-switch">
+        <summary className="workspace-label" title={workspaceName}>
+          <span className="workspace-mark"><Layers2 size={16} aria-hidden="true" /></span>
+          <span className="workspace-identity"><strong>{workspaceName}</strong><small>{demo ? "Sample workspace" : "Browser workspace"}</small></span>
+          <ChevronDown className="workspace-chevron" size={14} aria-hidden="true" />
+        </summary>
+        <div className="workspace-details">
+          <strong>{workspaceName}</strong>
+          <p>{demo ? "Fictional customers and example documents for exploring ContextAI." : "Documents and conversations are tied to this browser session."}</p>
+        </div>
+      </details>}
       <p className="nav-heading">Workspace</p>
-      <nav className="nav" aria-label="Workspace">
+      <nav className="nav" id="workspace-nav" aria-label="Workspace">
         {(Object.keys(navigation) as View[]).map((key) => {
           const { icon: Icon, title } = navigation[key];
           return <button type="button" key={key} className={view === key ? "selected" : ""} aria-current={view === key ? "page" : undefined}
-            onClick={() => navigate(key)} disabled={busy || !workspace}><Icon size={18} aria-hidden="true" /><span>{title}</span>
+            title={title}
+            onClick={() => navigate(key)} disabled={busy || !workspace}><Icon size={18} aria-hidden="true" /><span className="nav-label">{title}</span>
             {key === "inbox" && waiting > 0 && <span className="nav-count" title={`${waiting} need human review`}>{waiting}</span>}
           </button>;
         })}

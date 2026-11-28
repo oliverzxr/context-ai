@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   ArrowDownLeft, ArrowLeft, ArrowUp, ArrowUpRight, BookOpen, ChevronRight, CircleCheck, FileText, Headphones,
-  Inbox as InboxIcon, MessageSquare, Plus, Search,
+  Inbox as InboxIcon, MessageSquare, Plus, Search, UserRound,
 } from "lucide-react";
 import type { Citation, Conversation, Message, Settings, Status, Thread } from "@/lib/contracts";
 import { Brand, initials, shortDate, StatusTag, time } from "./ui";
@@ -13,6 +13,11 @@ const filters: { value: Filter; title: string }[] = [
 ];
 
 const prompts = ["How many days do I have to return an order?", "What is the standard shipping time?", "How do I report a damaged item?"];
+
+function VisitorAvatar({ name, className = "" }: { name: string; className?: string }) {
+  const palette = (name.codePointAt(0) ?? 0) % 3;
+  return <span className={`visitor-avatar ${className}`} data-palette={palette} aria-hidden="true">{initials(name)}</span>;
+}
 
 interface InboxProps {
   conversations: Conversation[];
@@ -35,7 +40,7 @@ function ConversationList({ conversations, thread, busy, select, create }: Inbox
     `${item.title} ${item.visitor} ${item.preview}`.toLowerCase().includes(search.trim().toLowerCase()));
   return <aside className="inbox-list" aria-label="Conversation list">
     <div className="list-header">
-      <div className="list-title"><h2>Conversations</h2><span className="count">{conversations.length}</span></div>
+      <h2 className="list-title">Conversations</h2>
       <button type="button" className="icon-button list-create" onClick={create} disabled={busy} aria-label="New conversation"><Plus size={18} /></button>
     </div>
     <label className="search-field">
@@ -46,14 +51,16 @@ function ConversationList({ conversations, thread, busy, select, create }: Inbox
       {filters.map(({ value, title }) => <button key={value} type="button" className={filter === value ? "selected" : ""}
         aria-pressed={filter === value} onClick={() => setFilter(value)}>{title}</button>)}
     </div>
+    <p className="list-summary" aria-live="polite">{matches.length} {matches.length === 1 ? "conversation" : "conversations"}</p>
     <div className="conversation-items">
       {matches.map((item) => <button key={item.id} type="button" onClick={() => select(item.id)}
         className={`conversation-item ${thread?.id === item.id ? "selected" : ""}`}
         aria-current={thread?.id === item.id ? "true" : undefined} disabled={busy}>
-        <span className="visitor-avatar" aria-hidden="true">{initials(item.visitor)}</span>
+        <VisitorAvatar name={item.visitor} />
         <span className="item-text">
           <span className="item-meta"><strong>{item.visitor}</strong><time dateTime={item.updatedAt}>{shortDate(item.updatedAt)}</time></span>
           <span className="item-title">{item.title}</span>
+          {item.preview && item.preview !== item.title && <span className="item-preview">{item.preview}</span>}
           <StatusTag value={item.status} />
         </span>
       </button>)}
@@ -129,7 +136,7 @@ function EvidencePanel({ message, index, pick, status, update, openLibrary, busy
           </button>)}
         </div>
         <figure className="quote" aria-live="polite">
-          <figcaption><FileText size={14} aria-hidden="true" /> Evidence excerpt</figcaption>
+          <figcaption><FileText size={14} aria-hidden="true" /> Evidence excerpt <span>{source.page ? `p. ${source.page}` : `[${index + 1}]`}</span></figcaption>
           <blockquote>{source.excerpt}</blockquote>
         </figure>
       </> : <div className="source-empty"><FileText size={19} aria-hidden="true" />
@@ -176,7 +183,7 @@ function Composer({ thread, busy, send }: Pick<InboxProps, "busy" | "send"> & { 
           }
         }}
         placeholder={operator ? "Write a human reply…" : "Ask a question as the visitor…"} readOnly={busy} />
-      <div className="compose-tools"><span>{operator ? "Human reply" : "Visitor message"}</span><span className="send-controls"><kbd>Enter</kbd>
+      <div className="compose-tools"><span className="compose-role">{operator ? <Headphones size={15} aria-hidden="true" /> : <UserRound size={15} aria-hidden="true" />}{operator ? "Human reply" : "Visitor message"}</span><span className="send-controls"><kbd title="Shift + Enter adds a new line">Enter ↵</kbd>
         <button className="button primary send-button" type="submit" disabled={!draft.trim() || busy}><ArrowUp size={16} aria-hidden="true" /> <span>Send</span></button></span>
       </div>
     </div>
@@ -224,7 +231,7 @@ InboxProps & { thread: Thread; back: () => void; showEvidence: () => void; showT
     <section className="thread-panel" aria-label="Conversation transcript" id="conversation-transcript">
       <div className="thread-header">
         <button type="button" className="icon-button mobile-back" aria-label="Back to conversations" onClick={back}><ArrowLeft size={19} /></button>
-        <span className="visitor-avatar thread-avatar" aria-hidden="true">{initials(thread.visitor)}</span>
+        <VisitorAvatar name={thread.visitor} className="thread-avatar" />
         <div className="thread-heading"><h2 id="conversation-title" tabIndex={-1}>{thread.visitor}</h2><p>{thread.title}</p></div>
         <StatusTag value={thread.status} />
         <button type="button" className="icon-button mobile-evidence" aria-label="Open conversation evidence"

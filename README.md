@@ -55,7 +55,9 @@ flowchart LR
 | Handoff | A thread can be open, waiting for a human, or resolved. Waiting threads accept messages from the visitor and a human operator, while agent generation pauses. |
 | Analytics | SQL counts current conversation states, grounded and insufficient agent replies, and message activity on seven UTC days. The grounding rate divides cited replies by completed agent replies, including refusals for insufficient evidence. |
 
-The UI uses Next.js 16.4, React 19.3, Tailwind 4.3, Manrope, and Space Grotesk. The inbox keeps the source excerpt beside the reply on desktop and stacks the panels on mobile. The lockfile pins the installed versions. TypeScript 6.0.3 keeps the Next.js lint integration compatible with typescript-eslint. [Next.js installation and compatibility](https://nextjs.org/docs/app/getting-started/installation) · [TypeScript 7 migration notes](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/) · [Tailwind Next.js setup](https://tailwindcss.com/docs/installation/framework-guides/nextjs)
+The UI uses Next.js 16.4, React 19.3, and Inter. Component styles use CSS tokens for the Dark, Light, and System themes. The inbox keeps the source excerpt beside the reply on desktop and gives evidence its own view on mobile. The lockfile pins the installed versions. TypeScript 6.0.3 keeps the Next.js lint integration compatible with typescript-eslint. [Next.js installation and compatibility](https://nextjs.org/docs/app/getting-started/installation) · [TypeScript 7 migration notes](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/)
+
+`npm run build` uses Turbopack's native CSS support and imports Tailwind's static Preflight stylesheet. The previous PostCSS worker exited before connecting to Turbopack in local Windows builds. The component styles only needed the reset and a visually hidden utility, so the build no longer starts that worker. [Turbopack CSS support](https://nextjs.org/docs/app/api-reference/turbopack) · [Tailwind Preflight](https://tailwindcss.com/docs/preflight)
 
 ## PostgreSQL and Supabase
 
