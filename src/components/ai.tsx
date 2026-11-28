@@ -140,10 +140,20 @@ export function Playground({ mode, settings, connection, openAgent }: {
         {!turns.length && <p>{t("Ask about an indexed document or try a question outside the knowledge base.", "Pergunte sobre um documento indexado ou sobre um assunto fora da base de conhecimento.")}</p>}
         {turns.map((turn, index) => <article key={index}>
           <strong>{turn.prompt}</strong><p>{turn.run.content}</p>
-          {turn.run.citations.length > 0 && <ul>{turn.run.citations.map((citation) => <li key={citation.id}><a className="library-link" href={`#trial-evidence-${index}-${citation.id}`}>{citation.name}</a></li>)}</ul>}
+          {turn.run.citations.length > 0 && <ul>{turn.run.citations.map((citation) => {
+            const target = `trial-evidence-${index}-${citation.id}`;
+            return <li key={citation.id}><a className="library-link" href={`#${target}`} onClick={(event) => {
+              const passage = document.getElementById(target);
+              const details = passage?.closest("details");
+              if (!passage || !details) return;
+              event.preventDefault();
+              details.open = true;
+              passage.focus();
+            }}>{citation.name}</a></li>;
+          })}</ul>}
           {turn.run.simulatedHandoff && <p className="trial-handoff">{t("Simulated human handoff", "Encaminhamento humano simulado")}</p>}
           {turn.run.evidence.length > 0 && <details><summary>{t("Retrieved passages", "Passagens recuperadas")}</summary>
-            {turn.run.evidence.map((item) => <blockquote id={`trial-evidence-${index}-${item.id}`} key={item.id}><strong>{item.name}</strong><p>{item.excerpt}</p></blockquote>)}
+            {turn.run.evidence.map((item) => <blockquote id={`trial-evidence-${index}-${item.id}`} key={item.id} tabIndex={-1}><strong>{item.name}</strong><p>{item.excerpt}</p></blockquote>)}
           </details>}
         </article>)}
         {pending && <p role="status">{t("Running test…", "Executando teste…")}</p>}

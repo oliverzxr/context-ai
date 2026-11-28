@@ -1,3 +1,5 @@
+import { APICallError } from "ai";
+
 export class AppError extends Error {
   constructor(public status: number, public code: string, message: string, public retryAfter?: number) {
     super(message);
@@ -28,4 +30,3 @@ export function publicError(error: unknown) {
   });
   return new AppError(500, "internal_error", "Something went wrong. Try again in a moment.");
 }
-import { APICallError } from "ai";

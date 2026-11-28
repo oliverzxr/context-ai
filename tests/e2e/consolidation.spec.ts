@@ -39,12 +39,27 @@ test("keeps playground responses and simulated handoffs out of support metrics",
   await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Playground" }).click();
   await page.getByRole("textbox", { name: "Test question" }).fill("How many days do I have to return my order?");
   await page.getByRole("button", { name: "Run test" }).click();
-  await expect(page.getByText("Returns & exchanges.md", { exact: true }).first()).toBeVisible();
+  await page.getByRole("link", { name: "Returns & exchanges.md" }).click();
+  const passage = page.locator("blockquote").filter({ hasText: "Returns & exchanges.md" });
+  await expect(passage).toBeFocused();
   const unknown = await page.request.post("/api/playground", { data: { content: "What is the diameter of Neptune?" } });
   expect(unknown.ok()).toBe(true);
   expect(await unknown.json()).toMatchObject({ outcome: "insufficient", simulatedHandoff: true, citations: [] });
   expect(await (await page.request.get("/api/metrics")).json()).toEqual(before);
   expect((await page.request.put("/api/ai/credential", { data: {} })).status()).toBe(404);
+});
+
+test("opens the queue from the global search shortcut", async ({ page }) => {
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Workspace" });
+  await nav.getByRole("button", { name: "Insights", exact: true }).click();
+  await page.keyboard.press("Control+k");
+  const search = page.getByRole("searchbox", { name: "Search conversations" });
+  await expect(search).toBeFocused();
+  await search.fill("Avery Morgan");
+  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
+  await expect(page.locator(".conversation-item")).toHaveCount(1);
+  await expect(page.locator(".conversation-item").first()).toContainText("Avery Morgan");
 });
 
 test("persists the inbox preferences and previews indexed PDF passages", async ({ page }) => {

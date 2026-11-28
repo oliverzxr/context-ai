@@ -257,7 +257,7 @@ function WorkspaceContent() {
       <header className="topbar">
         <label className="workspace-search"><Search size={19} aria-hidden="true" />
           <input ref={searchInput} type="search" value={search} aria-label={t("Search conversations", "Buscar conversas")}
-            placeholder={t("Search the workspace…", "Buscar no workspace…")} onChange={(event) => {
+            placeholder={t("Search conversations…", "Buscar conversas…")} onChange={(event) => {
               setSearch(event.target.value);
               if (view !== "inbox") navigate("inbox", false);
             }} />

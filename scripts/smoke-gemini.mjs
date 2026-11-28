@@ -8,6 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 const base = "http://localhost:3214";
 const policy = "Alpine Stove warranty.txt";
 const mode = process.argv.includes("--byok") ? "byok" : "gemini";
+const connectionOnly = process.argv.includes("--connection-only");
 const ownerToken = randomBytes(32).toString("base64url");
 let server;
 let cookie;
@@ -46,6 +47,13 @@ async function reply(id, content) {
   assert.equal(event?.type, "done", `The stream should commit the turn (${event?.error?.code ?? "missing_done"}).`);
   assert.ok(events.some(({ type }) => type === "delta"), "The stream should contain text deltas.");
   return event.thread;
+}
+
+async function removeCredential() {
+  const removed = await (await request("ai/credential", { method: "DELETE" })).json();
+  assert.equal(removed.keyConfigured, false);
+  assert.equal(removed.generationModel, null);
+  console.log("PASS: The workspace credential can be removed.");
 }
 
 function expectGrounded(thread, value) {
@@ -96,6 +104,12 @@ async function smoke() {
   }
   assert.equal(connection.keyConfigured, true);
   console.log(`PASS: Local access is required. Mode: ${mode}; generation: ${connection.generationModel}; embeddings: ${connection.embeddingModel}.`);
+  if (connectionOnly) {
+    if (mode === "byok") await removeCredential();
+    else await request("ai/test", { method: "POST" });
+    console.log("PASS: Generation and embeddings passed the live connection check.");
+    return;
+  }
   await upload(policy, "Fieldwork Supply reviews Alpine Stove warranty claims within 12 business days. Alpine Stove replacement units ship within four business days after warranty approval.");
   await upload("Canyon Kettle warranty.txt", "Fieldwork Supply reviews Canyon Kettle warranty claims within 18 business days. Canyon Kettle replacement units ship within nine business days after warranty approval.");
   console.log("PASS: Gemini embeddings indexed two synthetic policy documents.");
@@ -115,12 +129,7 @@ async function smoke() {
   assert.equal(persisted.messages.length, 6);
   assert.equal(persisted.status, "waiting");
   console.log("PASS: The missing policy produced a persisted knowledge gap and a human handoff.");
-  if (mode === "byok") {
-    const removed = await (await request("ai/credential", { method: "DELETE" })).json();
-    assert.equal(removed.keyConfigured, false);
-    assert.equal(removed.generationModel, null);
-    console.log("PASS: The workspace credential can be removed.");
-  }
+  if (mode === "byok") await removeCredential();
 }
 
 try {

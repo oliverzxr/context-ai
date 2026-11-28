@@ -49,6 +49,7 @@ export async function seedDemo(query: Query, workspace: string) {
   const conversations: {
     visitor: string; title: string; status: Status; minutesAgo: number;
     turns: [question: string, answer: string | null, source?: number][];
+    operatorReply?: string;
   }[] = [
     { visitor: "Avery Morgan", title: "Prazo de devolução do pedido", status: "open", minutesAgo: 4, turns: [
       ["Meu pedido acabou de chegar. Em quanto tempo posso solicitar a devolução?",
@@ -59,6 +60,8 @@ export async function seedDemo(query: Query, workspace: string) {
     { visitor: "Jamie Park", title: "Fecho quebrado na mochila", status: "waiting", minutesAgo: 29, turns: [
       ["Minha mochila chegou com o fecho danificado. Posso solicitar a troca?",
         "Comunique o dano em até 7 dias e envie o número do pedido e uma foto. A equipe pode organizar uma troca sem custo após a confirmação. [1]", 2],
+      ["Consigo retirar o fecho de reposição na loja de Porto Alegre?",
+        "A base de conhecimento não informa se esta loja tem a peça para retirada. Vou encaminhar a conversa a um atendente."],
     ] },
     { visitor: "Taylor Reed", title: "Estimativa de entrega", status: "open", minutesAgo: 1_450, turns: [
       ["Em quantos dias o pedido padrão chega?",
@@ -73,7 +76,8 @@ export async function seedDemo(query: Query, workspace: string) {
     { visitor: "Morgan Lee", title: "Link de rastreamento", status: "open", minutesAgo: 3_050, turns: [
       ["Quando recebo o código de rastreamento?", "Enviamos um link por e-mail quando o pedido sai do depósito. [1]", 1],
     ] },
-    { visitor: "Robin Chen", title: "Replacement for a damaged item", status: "handling", minutesAgo: 3_510, turns: [
+    { visitor: "Robin Chen", title: "Replacement for a damaged item", status: "handling", minutesAgo: 3_510,
+      operatorReply: "I’m reviewing this request. Could you send the order number and a photo of the clasp?", turns: [
       ["Does a damaged clasp qualify for a replacement?", "We arrange a replacement after confirming the damage. Please include a photo and your order number. [1]", 2],
     ] },
     { visitor: "Casey Lopez", title: "How to prepare a return", status: "resolved", minutesAgo: 4_370, turns: [
@@ -92,7 +96,7 @@ export async function seedDemo(query: Query, workspace: string) {
       ["Can I change the address before my package ships?", null],
     ] },
   ];
-  for (const { visitor, title, status, minutesAgo, turns } of conversations) {
+  for (const { visitor, title, status, minutesAgo, turns, operatorReply } of conversations) {
     const lastActivity = Date.now() - minutesAgo * 60_000;
     const [{ id }] = await query<{ id: string }>(`
       INSERT INTO contextai.conversations (workspace, title, visitor, status, preview, updated_at)
@@ -103,21 +107,27 @@ export async function seedDemo(query: Query, workspace: string) {
       VALUES ($1, $2, 'created', $3)`, [workspace, id, createdAt]);
     if (status === "waiting" || status === "handling") await query(`
       INSERT INTO contextai.conversation_events (workspace, conversation, type, created_at)
-      VALUES ($1, $2, 'handoff_manual', $3)`, [workspace, id, new Date(lastActivity - 15_000).toISOString()]);
+      VALUES ($1, $2, $3, $4)`, [workspace, id, status === "waiting" ? "handoff_automatic" : "handoff_manual",
+        new Date(status === "waiting" ? lastActivity : lastActivity - 30_000).toISOString()]);
     if (status === "handling" || status === "resolved") await query(`
       INSERT INTO contextai.conversation_events (workspace, conversation, type, created_at)
-      VALUES ($1, $2, $3, $4)`, [workspace, id, status === "handling" ? "claimed" : "resolved", new Date(lastActivity).toISOString()]);
+      VALUES ($1, $2, $3, $4)`, [workspace, id, status === "handling" ? "claimed" : "resolved",
+        new Date(operatorReply ? lastActivity - 15_000 : lastActivity).toISOString()]);
     for (const [index, [question, answer, source]] of turns.entries()) {
-      const timestamp = lastActivity - (turns.length - index - 1) * 3 * 60_000;
+      const timestamp = lastActivity - (turns.length - index - 1) * 3 * 60_000 - (operatorReply ? 45_000 : 0);
       await query(`
         INSERT INTO contextai.messages (workspace, conversation, role, content, created_at)
         VALUES ($1, $2, 'visitor', $3, $4)`, [workspace, id, question, new Date(timestamp - 60_000).toISOString()]);
-      if (answer && source !== undefined) {
+      if (answer) {
         await query(`
           INSERT INTO contextai.messages (workspace, conversation, role, content, citations, outcome, created_at)
-          VALUES ($1, $2, 'agent', $3, $4::jsonb, 'grounded', $5)`,
-          [workspace, id, answer, JSON.stringify([citations[source]]), new Date(timestamp).toISOString()]);
+          VALUES ($1, $2, 'agent', $3, $4::jsonb, $5, $6)`,
+          [workspace, id, answer, JSON.stringify(source === undefined ? [] : [citations[source]]),
+            source === undefined ? "insufficient" : "grounded", new Date(timestamp).toISOString()]);
       }
     }
+    if (operatorReply) await query(`
+      INSERT INTO contextai.messages (workspace, conversation, role, content, created_at)
+      VALUES ($1, $2, 'operator', $3, $4)`, [workspace, id, operatorReply, new Date(lastActivity).toISOString()]);
   }
 }

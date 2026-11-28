@@ -73,6 +73,12 @@ for (const theme of ["Dark", "Light"] as const) {
       await navigation(page).getByRole("button", { name: "Insights", exact: true }).click();
       await expect(page.getByRole("heading", { name: "Support activity" })).toBeVisible();
       await scan("insights");
+      await navigation(page).getByRole("button", { name: "Agent settings", exact: true }).click();
+      await expect(page.getByRole("heading", { name: "AI provider" })).toBeVisible();
+      await scan("agent settings");
+      await navigation(page).getByRole("button", { name: "Playground", exact: true }).click();
+      await expect(page.getByRole("heading", { name: "Test session" })).toBeVisible();
+      await scan("playground");
       await navigation(page).getByRole("button", { name: /^Inbox/ }).click();
       await scan("inbox");
       if (width < 720) {
