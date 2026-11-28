@@ -3,9 +3,9 @@ import {
   BarChart3, BookOpen, Check, FileCode2, FileText, Headphones, Inbox, LoaderCircle,
   RefreshCw, Search, Trash2, Upload,
 } from "lucide-react";
-import type { DocumentRecord, Metrics, Settings } from "@/lib/contracts";
+import type { DocumentRecord, IndexedDocument, Metrics, Mode, Settings } from "@/lib/contracts";
 import { Brand, shortDate, StatusTag } from "./ui";
-import { ThemePicker } from "./theme";
+import { api } from "@/lib/client";
 import { useLanguage } from "./language";
 
 const formats = {
@@ -27,15 +27,31 @@ export function Library({ documents, upload, remove, busy }: {
   const { t, locale } = useLanguage();
   const input = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
+  const reader = useRef<HTMLDialogElement>(null);
   const dragDepth = useRef(0);
   const [confirm, setConfirm] = useState<DocumentRecord | null>(null);
   const [search, setSearch] = useState("");
+  const [formatFilter, setFormat] = useState("");
+  const [preview, setPreview] = useState<{ id: string; name: string; result?: IndexedDocument; error?: string }>();
   const [dragging, setDragging] = useState(false);
   const [indexing, setIndexing] = useState("");
   const [dropError, setDropError] = useState("");
   const query = search.trim().toLowerCase();
-  const filtered = documents.filter(({ name, format }) => name.toLowerCase().includes(query) || format.includes(query));
+  const filtered = documents.filter(({ name, format }) => (!formatFilter || format === formatFilter) &&
+    (name.toLowerCase().includes(query) || format.includes(query)));
   const passages = documents.reduce((total, { chunks }) => total + chunks, 0);
+
+  async function readDocument(doc: DocumentRecord) {
+    setPreview({ id: doc.id, name: doc.name });
+    reader.current?.showModal();
+    try {
+      const result = await api<IndexedDocument>(`documents/${doc.id}`);
+      setPreview((current) => current?.id === doc.id ? { ...current, result } : current);
+    } catch (error) {
+      setPreview((current) => current?.id === doc.id ? { ...current, error: error instanceof Error ? error.message :
+        t("Unable to open this document.", "Não foi possível abrir o documento.") } : current);
+    }
+  }
 
   async function importFile(files: FileList) {
     if (busy || indexing || !files.length) return;
@@ -63,42 +79,48 @@ export function Library({ documents, upload, remove, busy }: {
       <div className="source-overview">
         <div className="source-overview-header">
           <h2>{t("Sources by format", "Fontes por formato")}</h2>
-          <span>{t(`${passages} indexed ${passages === 1 ? "passage" : "passages"}`, `${passages} ${passages === 1 ? "passagem indexada" : "passagens indexadas"}`)}</span>
+          <button className="button primary" type="button" onClick={() => input.current?.click()} disabled={busy || !!indexing}><Upload size={16} aria-hidden="true" /> {t("Import document", "Importar documento")}</button>
         </div>
         <ul className="source-shelf">
           {sourceFormats.map((format) => {
-            const { icon: Icon, label, name } = formats[format];
+            const { icon: Icon, name } = formats[format];
             const count = documents.filter((document) => document.format === format).length;
             return <li key={format} data-format={format}>
-              <div className="source-file-stack" aria-hidden="true"><span /><span /><span><Icon size={22} /><b>{label}</b></span></div>
-              <strong>{t(name, format === "txt" ? "Texto" : name)}</strong><small>{count} {count === 1 ? t("document", "documento") : t("documents", "documentos")}</small>
+              <Icon size={24} aria-hidden="true" /><div><strong>{t(name, format === "txt" ? "Texto" : name)}</strong>
+                <small>{count} {count === 1 ? t("document", "documento") : t("documents", "documentos")}</small></div>
             </li>;
           })}
+          <li><BookOpen size={24} aria-hidden="true" /><div><strong>{passages}</strong><small>{t("Indexed passages", "Passagens indexadas")}</small></div></li>
         </ul>
       </div>
       <div className="library-toolbar">
         <div><h2 id="library-title">{t("Document library", "Biblioteca de documentos")}</h2>
           <p>{documents.length} {documents.length === 1 ? t("document", "documento") : t("documents", "documentos")}</p></div>
-        <label className="search-field"><Search size={16} aria-hidden="true" />
+        <div className="data-tools"><label className="search-field"><Search size={16} aria-hidden="true" />
           <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} aria-label={t("Search documents", "Buscar documentos")} placeholder={t("Search documents", "Buscar documentos")} />
-        </label>
+        </label><select className="data-filter" aria-label={t("Document format", "Formato do documento")} value={formatFilter} onChange={(event) => setFormat(event.target.value)}>
+          <option value="">{t("All formats", "Todos os formatos")}</option>
+          {sourceFormats.map((format) => <option key={format} value={format}>{formats[format].label}</option>)}
+        </select></div>
       </div>
       {filtered.length ? <table className="documents-table">
         <caption className="sr-only">{t("Indexed documents", "Documentos indexados")}</caption>
-        <thead><tr><th scope="col">{t("Document", "Documento")}</th><th scope="col">{t("Status", "Status")}</th><th scope="col">{t("Added", "Adicionado")}</th>
+        <thead><tr><th scope="col">{t("Document", "Documento")}</th><th className="data-meta" scope="col">{t("Format", "Formato")}</th><th className="data-meta" scope="col">{t("Size", "Tamanho")}</th>
+          <th className="data-date" scope="col">{t("Added", "Adicionado")}</th><th scope="col">Status</th>
           <th scope="col"><span className="sr-only">{t("Actions", "Ações")}</span></th></tr></thead>
         <tbody>{filtered.map((doc) => {
           const { label, icon: Icon } = formats[doc.format];
           return <tr key={doc.id}>
             <td><div className="document-cell">
               <span className="document-icon" data-format={doc.format} aria-hidden="true"><Icon size={19} /><small>{label}</small></span>
-              <div className="document-title"><h3>{doc.name}</h3><p>
+              <div className="document-title"><h3><button type="button" className="document-preview" onClick={() => void readDocument(doc)}>{doc.name}</button></h3><p>
                 {documentSize(doc.size)} <span aria-hidden="true">·</span> {doc.chunks} {doc.chunks === 1 ? t("passage", "passagem") : t("passages", "passagens")}
                 <span className="document-mobile-date"><span aria-hidden="true"> · </span><time dateTime={doc.createdAt}>{shortDate(doc.createdAt, locale)}</time></span>
                 {doc.example && <span className="sample-label">{t("Example", "Exemplo")}</span>}</p></div>
             </div></td>
+            <td className="data-meta"><span className="count">{label}</span></td><td className="data-meta">{documentSize(doc.size)}</td>
+            <td className="data-date"><time dateTime={doc.createdAt}>{shortDate(doc.createdAt, locale)}</time></td>
             <td><span className="indexed"><Check size={14} aria-hidden="true" /> {t("Indexed", "Indexado")}</span></td>
-            <td><time dateTime={doc.createdAt}>{shortDate(doc.createdAt, locale)}</time></td>
             <td><button type="button" className="icon-button remove-document" onClick={() => { setConfirm(doc); dialog.current?.showModal(); }}
               aria-label={t(`Remove ${doc.name}`, `Remover ${doc.name}`)} disabled={busy}><Trash2 size={17} aria-hidden="true" /></button></td>
           </tr>;
@@ -135,14 +157,21 @@ export function Library({ documents, upload, remove, busy }: {
             if (event.target.files) void importFile(event.target.files);
             event.target.value = "";
           }} />
-        <button type="button" className="button primary" onClick={() => input.current?.click()} disabled={busy || !!indexing}>
-          {indexing ? <LoaderCircle size={16} className="spin" aria-hidden="true" /> : <Upload size={16} aria-hidden="true" />} {t("Import document", "Importar documento")}
-        </button>
       </div>
       <p className="import-guidance"><BookOpen size={16} aria-hidden="true" /> {t("PDFs require selectable text and can have up to 25 pages.", "PDFs precisam ter texto selecionável e podem ter até 25 páginas.")}</p>
       {indexing && <p className="sr-only" role="status">{t(`Indexing ${indexing}`, `Indexando ${indexing}`)}</p>}
       {dropError && <p className="import-error" role="alert">{dropError}</p>}
     </aside>
+    <dialog className="dialog data-reader" ref={reader} aria-labelledby="reader-title" onClose={() => setPreview(undefined)}>
+      <div className="view-heading"><div><h2 id="reader-title">{preview?.name ?? t("Indexed content", "Conteúdo indexado")}</h2>
+        <p>{t("Passages stored for retrieval", "Passagens armazenadas para recuperação")}</p></div>
+        <button type="button" className="button secondary" onClick={() => reader.current?.close()}>{t("Close", "Fechar")}</button></div>
+      <div className="reader-passages">
+        {preview?.error ? <p role="alert">{preview.error}</p> : !preview?.result ? <p role="status">{t("Loading passages…", "Carregando passagens…")}</p> :
+          preview.result.passages.map((passage) => <article key={passage.position}><h3>{t(`Passage ${passage.position + 1}`, `Passagem ${passage.position + 1}`)}
+            {passage.page ? t(` · Page ${passage.page}`, ` · Página ${passage.page}`) : ""}</h3><p>{passage.content}</p></article>)}
+      </div>
+    </dialog>
     <dialog className="dialog" ref={dialog} aria-labelledby="remove-title" aria-describedby="remove-details" onClose={() => setConfirm(null)}>
       <div className="dialog-body"><span className="empty-icon"><Trash2 size={20} aria-hidden="true" /></span>
         <h2 id="remove-title">{t("Remove document?", "Remover documento?")}</h2>
@@ -159,10 +188,11 @@ export function Library({ documents, upload, remove, busy }: {
   </div>;
 }
 
-export function AgentSettings({ initial, demo, busy, save }: {
-  initial: Settings; demo: boolean; busy: boolean; save: (settings: Settings) => Promise<boolean>;
+export function AgentSettings({ initial, mode, busy, save }: {
+  initial: Settings; mode: Mode; busy: boolean; save: (settings: Settings) => Promise<boolean>;
 }) {
   const { t } = useLanguage();
+  const demo = mode === "demo";
   const [settings, change] = useState(initial);
   const [saving, setSaving] = useState(false);
   const dirty = settings.name !== initial.name || settings.instructions !== initial.instructions || settings.autoHandoff !== initial.autoHandoff;
@@ -198,7 +228,10 @@ export function AgentSettings({ initial, demo, busy, save }: {
       </form>
     </section>
     <div className="settings-secondary">
-      <ThemePicker />
+      <section className="view-panel"><div className="view-heading"><div>
+        <h2>{t("AI provider", "Provedor de IA")}</h2><p>{demo ? t("Local demonstration", "Demonstração local") : mode === "gemini" ? "Google Gemini" : "AI Gateway"}</p>
+      </div></div><div className="provider-note">{demo ? t("Replies quote indexed passages.", "As respostas citam trechos indexados.") :
+        t("The server manages the active connection.", "O servidor gerencia a conexão ativa.")}</div></section>
       <section className="handoff-preview" aria-labelledby="preview-heading">
         <h2 id="preview-heading">{t("Handoff preview", "Prévia do encaminhamento")}</h2><p>{t("See how your draft handles a question with no matching evidence.", "Veja o que acontece quando uma pergunta não encontra evidência na base.")}</p>
         <div className="preview-flow" role="status">
@@ -278,18 +311,22 @@ export function Dashboard({ metrics, loading, retry }: { metrics: Metrics | null
         <RefreshCw size={15} className={loading ? "spin" : ""} aria-hidden="true" /> {loading ? t("Refreshing…", "Atualizando…") : t("Refresh", "Atualizar")}
       </button>
     </div>
-    <div className="insight-grid"><div className="activity-main">
-      <div className="metric-strip">
+    <div className="metric-strip">
         {figures.map(({ label, count, sub }) => <section className="metric" key={label}>
           <h3>{label}</h3><strong>{count}</strong><p>{sub}</p>
         </section>)}
-      </div>
-      <ActivityChart activity={metrics.activity} />
-      <section className="grounding-summary" aria-label={t("Grounded replies", "Respostas com evidência")}>
-        <span className="grounding-icon"><BookOpen size={18} aria-hidden="true" /></span>
-        <div><h3>{t("Grounded replies", "Respostas com evidência")}</h3><p>{t(`${metrics.grounded} of ${responses} agent replies cited evidence`, `${metrics.grounded} de ${responses} respostas do agente citaram evidências`)}</p></div>
-        <div className="grounding-value">
+        <section className="metric"><h3>{t("Replies with citations", "Respostas com citações")}</h3>
           <strong>{rate === null ? "—" : `${rate}%`}</strong>
+          <p>{t(`${metrics.grounded} of ${responses} agent replies cited evidence`, `${metrics.grounded} de ${responses} respostas do agente citaram evidências`)}</p>
+        </section>
+    </div>
+    <div className="insight-grid"><div className="activity-main">
+      <ActivityChart activity={metrics.activity} />
+      <section className="grounding-summary" aria-label={t("Citation coverage", "Cobertura de citações")}>
+        <span className="grounding-icon"><BookOpen size={18} aria-hidden="true" /></span>
+        <div><h3>{t("Citation coverage", "Cobertura de citações")}</h3>
+          <p>{t("Share of agent replies linked to indexed sources.", "Parcela das respostas vinculadas a fontes indexadas.")}</p></div>
+        <div className="grounding-value">
           <span aria-hidden="true"><i style={{ width: `${rate ?? 0}%` }} /></span>
         </div>
       </section>

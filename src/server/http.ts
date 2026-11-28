@@ -187,6 +187,7 @@ async function dispatch(request: NextRequest, path: string[]) {
   if (!z.uuid().safeParse(id).success || path.length > 3) {
     throw new AppError(404, "not_found", "This endpoint does not exist.");
   }
+  if (resource === "documents" && !action && method === "GET") return json(await store.indexedDocument(db.query, workspace, id));
   if (resource === "documents" && !action && method === "DELETE") {
     await store.chargeMutation(db, workspace, "edit");
     await store.removeDocument(db.query, workspace, id);

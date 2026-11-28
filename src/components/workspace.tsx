@@ -6,14 +6,15 @@ import type { Conversation, DocumentRecord, Metrics, Settings, Status, Thread, W
 import { api, loadWorkspace, streamMessage } from "@/lib/client";
 import { Inbox } from "./inbox";
 import { Brand, Notice } from "./ui";
-import { ThemePicker, useThemeEnvironment } from "./theme";
+import { useThemeEnvironment } from "./theme";
+import { PreferencesView, usePreferences } from "./preferences";
 import { LanguageProvider, useLanguage } from "./language";
 import { AgentSettings, BootstrapState, Dashboard, Library } from "./views";
 
 const navigation = {
   inbox: { title: ["Inbox", "Inbox"], heading: ["Inbox", "Inbox"], icon: MessageSquareMore,
     description: ["Chat, resolve, and track conversations with AI-assisted support.", "Converse, resolva e acompanhe os atendimentos com o suporte assistido por IA."] },
-  knowledge: { title: ["Knowledge", "Base de conhecimento"], heading: ["Knowledge base", "Base de conhecimento"], icon: BookOpen,
+  knowledge: { title: ["Data", "Dados"], heading: ["Data", "Dados"], icon: BookOpen,
     description: ["Manage the documents your agent can cite in a reply.", "Gerencie os documentos que o agente pode citar nas respostas."] },
   insights: { title: ["Insights", "Insights"], heading: ["Insights", "Insights"], icon: BarChart3,
     description: ["Track support activity and how often the agent finds evidence.", "Acompanhe o atendimento e o uso de evidências nas respostas."] },
@@ -30,6 +31,7 @@ export function WorkspaceApp() {
 
 function WorkspaceContent() {
   const { t } = useLanguage();
+  const preferences = usePreferences();
   useThemeEnvironment();
   const [view, setView] = useState<View>("inbox");
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
@@ -187,7 +189,7 @@ function WorkspaceContent() {
   const waiting = conversations.filter((item) => item.status === "waiting").length;
   const resolved = conversations.filter((item) => item.status === "resolved").length;
   const workspaceName = demo ? "Fieldwork Supply" : t("Support workspace", "Workspace de atendimento");
-  return <div className="app-shell" data-view={view} data-rail={railCollapsed ? "compact" : "full"}>
+  return <div className="app-shell" data-view={view} data-density={preferences.compact ? "compact" : "comfortable"} data-rail={railCollapsed ? "compact" : "full"}>
     <a className="skip-link" href="#main">{t("Skip to content", "Ir para o conteúdo")}</a>
     <aside className="sidebar">
       <div className="brand-row">
@@ -258,8 +260,8 @@ function WorkspaceContent() {
             busy={busy} pending={pending} select={select} create={create} send={send} status={updateStatus} openLibrary={() => navigate("knowledge")} />}
           {view === "knowledge" && <Library documents={workspace.documents} upload={upload} remove={remove} busy={busy} />}
           {view === "insights" && <Dashboard metrics={metrics} loading={metricsLoading} retry={() => void refreshMetrics()} />}
-          {view === "agent" && <AgentSettings key={JSON.stringify(workspace.settings)} initial={workspace.settings} demo={demo} busy={busy} save={save} />}
-          {view === "preferences" && <div className="preferences-layout"><ThemePicker /></div>}
+          {view === "agent" && <AgentSettings key={JSON.stringify(workspace.settings)} initial={workspace.settings} mode={workspace.mode} busy={busy} save={save} />}
+          {view === "preferences" && <PreferencesView />}
         </>}
         {view !== "inbox" && <footer className="app-footer">{demo ?
           t("Demo workspace with fictional customers and example documents.", "Workspace demonstrativo com clientes fictícios e documentos de exemplo.") :

@@ -26,6 +26,7 @@ test("streams a cited answer, persists it, and shows accessible evidence", async
   await page.setViewportSize({ width: 1440, height: 900 });
   await ready(page);
   await expect(page.getByRole("heading", { name: "Avery Morgan" })).toBeVisible();
+  await page.getByRole("button", { name: "Open customer panel" }).click();
   await expect(page.getByRole("figure")).toContainText("accepts returns within 30 days");
   const accessibility = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
   expect(accessibility.violations.map(({ id, nodes }) => ({ id, targets: nodes.map(({ target }) => target) }))).toEqual([]);
@@ -44,7 +45,7 @@ test("streams a cited answer, persists it, and shows accessible evidence", async
 
 test("indexes PDF, text and Markdown and finds the imported PDF page", async ({ page }) => {
   await ready(page);
-  await page.getByRole("button", { name: "Knowledge", exact: true }).click();
+  await page.getByRole("button", { name: "Data", exact: true }).click();
   const upload = page.getByLabel("Choose a knowledge document");
   for (const file of [
     { name: "Alpine care.pdf", mimeType: "application/pdf", buffer: textPdf("Wash the alpine sleeping bag with a mild detergent.") },
@@ -59,8 +60,9 @@ test("indexes PDF, text and Markdown and finds the imported PDF page", async ({ 
   await message(page, "Message as visitor", "How do I wash the alpine sleeping bag?");
   await expect(page.getByRole("button", { name: "Source 1, Alpine care.pdf" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Conversation transcript" }).getByText("Page 1", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Source 1, Alpine care.pdf" }).click();
   await expect(page.getByRole("figure")).toContainText("mild detergent");
-  await page.getByRole("button", { name: "Knowledge", exact: true }).click();
+  await page.getByRole("button", { name: "Data", exact: true }).click();
   await page.getByRole("button", { name: "Remove Lamp.txt" }).click();
   await page.getByRole("button", { name: "Remove", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Lamp.txt" })).toHaveCount(0);
@@ -76,6 +78,7 @@ test("hands off unsupported questions, accepts a human reply, and updates metric
   await expect(transcript.getByText("Needs human", { exact: true })).toBeVisible();
   await message(page, "Reply as operator", "I can check with our team and follow up.");
   await expect(transcript.getByText("I can check with our team and follow up.")).toBeVisible();
+  await page.getByRole("button", { name: "Open customer panel" }).click();
   await page.getByRole("button", { name: "Mark resolved" }).click();
   await expect(page.getByText(/Conversation resolved. Reopen/)).toBeVisible();
   await page.getByRole("button", { name: "Insights", exact: true }).click();
@@ -98,6 +101,7 @@ test("persists settings and keeps a knowledge gap open when auto handoff is disa
   await page.getByRole("button", { name: "New conversation", exact: true }).click();
   await message(page, "Message as visitor", "Who invented the telescope?");
   await expect(page.getByText(/You can ask a different question/)).toBeVisible();
+  await page.getByRole("button", { name: "Open customer panel" }).click();
   await expect(page.getByRole("button", { name: "Send to human" })).toBeVisible();
 });
 

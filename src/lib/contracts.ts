@@ -42,6 +42,11 @@ export interface DocumentRecord {
   createdAt: string;
 }
 
+export interface IndexedDocument {
+  document: DocumentRecord;
+  passages: { position: number; page: number | null; content: string }[];
+}
+
 export interface Settings {
   name: string;
   instructions: string;

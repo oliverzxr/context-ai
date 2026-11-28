@@ -17,13 +17,13 @@ test("localizes the workspace and browses the seeded conversation queue", async 
 
   await page.getByRole("button", { name: "Humanas 2", exact: true }).click();
   await expect(page.getByRole("button", { name: /Jamie Park/ })).toBeVisible();
-  await expect(page.getByRole("button", { name: /Avery Morgan/ })).toHaveCount(0);
+  await expect(page.getByRole("complementary", { name: "Lista de conversas" }).getByRole("button", { name: /Avery Morgan/ })).toHaveCount(0);
   await page.getByRole("button", { name: "Todas 12", exact: true }).click();
 
   const search = page.getByRole("searchbox", { name: "Buscar conversas" });
   await search.fill("prazo de devolucao");
   await expect(page.getByText("1 conversa", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: /Avery Morgan/ })).toBeVisible();
+  await expect(page.getByRole("complementary", { name: "Lista de conversas" }).getByRole("button", { name: /Avery Morgan/ })).toBeVisible();
 
   await search.clear();
   await page.getByRole("button", { name: "Nova conversa", exact: true }).click();

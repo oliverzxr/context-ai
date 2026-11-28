@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { Citation, Status } from "@/lib/contracts";
 import type { Query } from "./db";
 import { demoEmbedding, demoModel } from "./retrieval";
+import { textPdf } from "./demo-pdf";
 
 const examples = [
   {
@@ -35,6 +36,15 @@ export async function seedDemo(query: Query, workspace: string) {
       [workspace, document, bilingualText, demoModel, JSON.stringify(demoEmbedding(bilingualText))]);
     citations.push({ id, name, page: null, excerpt: text });
   }
+  const care = "Clean Fieldwork canvas bags with a soft brush and cold water. Dry the bag flat, away from direct heat.";
+  const pdf = textPdf(care);
+  const [{ id: careDocument }] = await query<{ id: string }>(`
+    INSERT INTO contextai.documents (workspace, name, format, digest, size, example)
+    VALUES ($1, 'Canvas bag care.pdf', 'pdf', $2, $3, true) RETURNING id`,
+    [workspace, createHash("sha256").update(pdf).digest("hex"), pdf.byteLength]);
+  await query(`INSERT INTO contextai.chunks (workspace, document, position, page, content, embedding_model, embedding)
+    VALUES ($1, $2, 0, 1, $3, $4, $5::extensions.vector)`,
+    [workspace, careDocument, care, demoModel, JSON.stringify(demoEmbedding(care))]);
 
   const conversations: {
     visitor: string; title: string; status: Status; minutesAgo: number;

@@ -1,0 +1,59 @@
+import { expect, test } from "@playwright/test";
+
+test("fits the workspace and opens its evidence at every supported width", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByText("Demo mode", { exact: true })).toBeVisible();
+  const nav = page.getByRole("navigation", { name: "Workspace" });
+  for (const width of [390, 768, 880, 1024, 1280, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    await nav.getByRole("button", { name: /^Inbox/ }).click();
+    await expect(page.getByRole("button", { name: "New conversation" })).toBeVisible();
+    const geometry = await page.evaluate(() => {
+      const rect = (selector: string) => document.querySelector(selector)?.getBoundingClientRect();
+      return { width: document.documentElement.scrollWidth, nav: rect(".sidebar")?.right, main: rect(".app-main")?.left };
+    });
+    expect(geometry.width, `Inbox at ${width}px`).toBe(width);
+    if (width > 720) expect(geometry.nav).toBeLessThanOrEqual(geometry.main!);
+    if (width <= 940) await page.getByRole("button", { name: /Avery Morgan.*Return|Avery Morgan.*Prazo/ }).click();
+    await expect(page.getByRole("figure")).toHaveCount(0);
+    await page.getByRole("button", { name: /Source 1, Returns/ }).click();
+    await expect(page.getByRole("figure")).toBeFocused();
+    if (width <= 1240) {
+      await expect(page.getByRole("dialog", { name: "Evidence" })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("button", { name: /Source 1, Returns/ })).toBeFocused();
+    } else {
+      await page.getByRole("button", { name: "Close customer panel" }).click();
+    }
+    for (const name of ["Data", "Insights", "Agent settings", "Settings"]) {
+      await nav.getByRole("button", { name, exact: true }).click();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), `${name} at ${width}px`).toBe(width);
+    }
+  }
+});
+
+test("persists the inbox preferences and previews indexed PDF passages", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 920 });
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Workspace" });
+  await nav.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByLabel("Display density").selectOption("compact");
+  await page.getByLabel("Send messages with Enter").uncheck();
+  await page.getByLabel("Customer panel open by default").check();
+  await page.getByLabel("Default queue order").selectOption("oldest");
+  await page.reload();
+  await expect(page.locator(".app-shell")).toHaveAttribute("data-density", "compact");
+  await expect(page.getByRole("button", { name: "Close customer panel" })).toBeVisible();
+  await expect(page.locator(".conversation-item").first()).toContainText("Finley Martin");
+  const input = page.getByRole("textbox", { name: "Message as visitor" });
+  await input.fill("Draft");
+  await input.press("Enter");
+  await expect(input).toHaveValue("Draft\n");
+
+  await nav.getByRole("button", { name: "Data", exact: true }).click();
+  await page.getByLabel("Document format").selectOption("pdf");
+  await expect(page.getByRole("heading", { name: "Shipping handbook.txt" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Canvas bag care.pdf", exact: true }).click();
+  await expect(page.getByRole("dialog")).toContainText("Passage 1 · Page 1");
+  await expect(page.getByRole("dialog")).toContainText("soft brush");
+});

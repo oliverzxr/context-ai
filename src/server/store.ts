@@ -1,4 +1,4 @@
-import type { Citation, Conversation, DocumentRecord, Message, Metrics, Outcome, Settings, Status, Thread } from "@/lib/contracts";
+import type { Citation, Conversation, DocumentRecord, IndexedDocument, Message, Metrics, Outcome, Settings, Status, Thread } from "@/lib/contracts";
 import { config, LIMITS } from "./config";
 import type { Database, Query } from "./db";
 import { AppError } from "./errors";
@@ -100,6 +100,15 @@ export const documents = (query: Query, workspace: string) => query<DocumentReco
   SELECT ${documentFields}, count(c.id)::int AS chunks FROM contextai.documents d
   LEFT JOIN contextai.chunks c ON c.workspace = d.workspace AND c.document = d.id
   WHERE d.workspace = $1 GROUP BY d.workspace, d.id ORDER BY d.created_at DESC, d.name`, [workspace]);
+
+export async function indexedDocument(query: Query, workspace: string, id: string): Promise<IndexedDocument> {
+  const [record] = await query<DocumentRecord>(`SELECT ${documentFields} FROM contextai.documents d
+    WHERE d.workspace = $1 AND d.id = $2`, [workspace, id]);
+  if (!record) throw notFound();
+  const passages = await query<IndexedDocument["passages"][number]>(`SELECT position, page, content
+    FROM contextai.chunks WHERE workspace = $1 AND document = $2 ORDER BY position`, [workspace, id]);
+  return { document: { ...record, chunks: passages.length }, passages };
+}
 
 export async function importDocument(db: Database, workspace: string, document: ExtractedDocument, vectors: number[][]) {
   return db.transaction(async (query) => {

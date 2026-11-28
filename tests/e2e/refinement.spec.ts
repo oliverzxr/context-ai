@@ -16,14 +16,14 @@ test("keeps named navigation available in the compact sidebar", async ({ page })
   const expand = page.getByRole("button", { name: "Expand sidebar" });
   await expect(expand).toBeFocused();
   await expect(expand).toHaveAttribute("aria-expanded", "false");
-  await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Knowledge" }).click();
-  await expect(page.getByRole("heading", { name: "Knowledge base" })).toBeFocused();
+  await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Data" }).click();
+  await expect(page.getByRole("heading", { name: "Data" })).toBeFocused();
   await expand.click();
   await expect(collapse).toHaveAttribute("aria-expanded", "true");
 });
 
 test("imports a dropped document and reports indexing before adding metadata", async ({ page }) => {
-  await open(page, "Knowledge");
+  await open(page, "Data");
   let proceed!: () => void;
   const paused = new Promise<void>((resolve) => { proceed = resolve; });
   await page.route("**/api/documents", async (route) => {

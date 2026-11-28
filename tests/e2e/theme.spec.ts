@@ -6,7 +6,7 @@ function navigation(page: Page) {
 }
 
 async function openSettings(page: Page) {
-  await navigation(page).getByRole("button", { name: "Agent settings", exact: true }).click();
+  await navigation(page).getByRole("button", { name: "Settings", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Appearance" })).toBeVisible();
 }
 
@@ -67,7 +67,7 @@ for (const theme of ["Dark", "Light"] as const) {
         expect(result.violations.map(({ id, nodes }) => ({ id, nodes: nodes.map(({ target }) => target) })), view).toEqual([]);
       };
       await scan("settings");
-      await navigation(page).getByRole("button", { name: "Knowledge", exact: true }).click();
+      await navigation(page).getByRole("button", { name: "Data", exact: true }).click();
       await expect(page.getByRole("heading", { name: "Returns & exchanges.md" })).toBeVisible();
       await scan("knowledge");
       await navigation(page).getByRole("button", { name: "Insights", exact: true }).click();
@@ -81,7 +81,7 @@ for (const theme of ["Dark", "Light"] as const) {
         await scan("mobile conversation");
         await page.getByRole("button", { name: "Source 1, Returns & exchanges.md" }).click();
         await expect(page.getByRole("figure")).toBeVisible();
-        await expect(page.getByRole("heading", { name: "Evidence", exact: true })).toBeFocused();
+        await expect(page.getByRole("figure")).toBeFocused();
         await scan("mobile evidence");
       }
     });
