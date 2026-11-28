@@ -1,4 +1,15 @@
-export type Mode = "demo" | "gemini" | "gateway";
+export type Mode = "demo" | "gemini" | "byok";
+export const geminiModels = ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite"] as const;
+export const tones = ["concise", "friendly", "formal"] as const;
+export const replyLanguages = ["auto", "pt-BR", "en-US"] as const;
+
+export interface AiConnection {
+  unlocked: boolean;
+  keyConfigured: boolean;
+  generationModel: string | null;
+  embeddingModel: string;
+  checkedAt: string | null;
+}
 export const supportStatuses = ["open", "waiting", "handling", "resolved"] as const;
 export type Status = typeof supportStatuses[number];
 export const statusTransitions: Record<Status, readonly Status[]> = {
@@ -65,6 +76,8 @@ export interface Settings {
   name: string;
   instructions: string;
   autoHandoff: boolean;
+  tone?: typeof tones[number];
+  replyLanguage?: typeof replyLanguages[number];
 }
 
 export interface Metrics {
@@ -83,6 +96,18 @@ export interface Workspace {
   thread: Thread | null;
   settings: Settings;
   documents: DocumentRecord[];
+  ai: AiConnection;
+}
+
+export interface PlaygroundRun {
+  content: string;
+  citations: Citation[];
+  evidence: (Citation & { score: number })[];
+  outcome: Outcome;
+  simulatedHandoff: boolean;
+  generationModel: string;
+  embeddingModel: string;
+  latencyMs: number;
 }
 
 export type StreamEvent =

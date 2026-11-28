@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowUpRight, BarChart3, BookOpen, ChevronDown, CircleHelp, Layers2, MessageSquareMore, PanelLeftClose, PanelLeftOpen, Search, Settings2, Sparkles, Zap } from "lucide-react";
-import type { Conversation, DocumentRecord, Metrics, Settings, Status, Thread, Workspace } from "@/lib/contracts";
+import { ArrowUpRight, BarChart3, BookOpen, ChevronDown, CircleHelp, FlaskConical, Layers2, MessageSquareMore, PanelLeftClose, PanelLeftOpen, Search, Settings2, Sparkles, Zap } from "lucide-react";
+import type { AiConnection, Conversation, DocumentRecord, Metrics, Settings, Status, Thread, Workspace } from "@/lib/contracts";
 import { api, loadWorkspace, streamMessage } from "@/lib/client";
 import { Inbox } from "./inbox";
 import { Brand, Notice } from "./ui";
 import { useThemeEnvironment } from "./theme";
 import { PreferencesView, usePreferences } from "./preferences";
+import { Playground } from "./ai";
 import { LanguageProvider, useLanguage } from "./language";
 import { AgentSettings, BootstrapState, Dashboard, Library } from "./views";
 
@@ -20,6 +21,8 @@ const navigation = {
     description: ["Track support activity and how often the agent finds evidence.", "Acompanhe o atendimento e o uso de evidências nas respostas."] },
   agent: { title: ["Agent settings", "Agente"], heading: ["Agent settings", "Configurações do agente"], icon: Sparkles,
     description: ["Configure the support agent and your workspace appearance.", "Configure o agente que atende seus clientes."] },
+  playground: { title: ["Playground", "Playground"], heading: ["Playground", "Playground"], icon: FlaskConical,
+    description: ["Test the agent against indexed sources in an isolated session.", "Teste o agente com fontes indexadas em uma sessão isolada."] },
   preferences: { title: ["Settings", "Configurações"], heading: ["Settings", "Configurações"], icon: Settings2,
     description: ["Choose the language and appearance of your workspace.", "Escolha o idioma e a aparência do workspace."] },
 } as const;
@@ -175,6 +178,18 @@ function WorkspaceContent() {
     });
   }
 
+  function reindex() {
+    void run(async () => {
+      const { count } = await api<{ count: number }>("documents/reindex", "POST");
+      setNotice(count ? t(`${count} passages reindexed.`, `${count} passagens reindexadas.`) :
+        t("All indexed passages already use the current model.", "As passagens já usam o modelo atual."));
+    });
+  }
+
+  function updateConnection(ai: AiConnection) {
+    setWorkspace((current) => current && ({ ...current, ai }));
+  }
+
   function save(settings: Settings) {
     return run(async () => {
       const saved = await api<Settings>("settings", "PUT", settings);
@@ -249,19 +264,25 @@ function WorkspaceContent() {
           <kbd aria-hidden="true">Ctrl K</kbd>
         </label>
         {mode && <span className={`mode-tag ${demo ? "demo" : "live"}`} title={demo ? t("Fictional data and local replies", "Dados fictícios e respostas locais") : t("Provider-backed generation", "Geração com provedor de IA")}>
-          <Zap size={16} aria-hidden="true" />{demo ? t("Demo mode", "Modo demonstração") : mode === "gemini" ? "Gemini" : "AI Gateway"}</span>}
+          <Zap size={16} aria-hidden="true" />{demo ? t("Demo mode", "Modo demonstração") : mode === "byok" ? "Gemini BYOK" : "Gemini"}</span>}
       </header>
       <main className="main-content" id="main" tabIndex={-1}>
         <div className="page-heading"><h1 id="page-title" tabIndex={-1}>{t(viewInfo.heading[0], viewInfo.heading[1])}</h1>
           <p>{t(viewInfo.description[0], viewInfo.description[1])}</p></div>
         {error && <Notice type="error" text={error} dismiss={() => setError("")} />}
         {notice && <Notice type="success" text={notice} dismiss={() => setNotice("")} />}
+        {workspace && !workspace.ai.unlocked && view !== "agent" && <div className="local-access-banner">
+          <p>{t("This local workspace is locked.", "Este workspace local está bloqueado.")}</p>
+          <button className="button secondary" type="button" onClick={() => navigate("agent")}>{t("Open Agent settings", "Abrir configurações do agente")}</button>
+        </div>}
         {!workspace ? <BootstrapState loading={booting} retry={() => void retry()} /> : <>
           {view === "inbox" && <Inbox conversations={workspace.conversations} thread={workspace.thread} settings={workspace.settings} demo={demo} search={search}
             busy={busy} pending={pending} select={select} create={create} send={send} status={updateStatus} openLibrary={() => navigate("knowledge")} />}
-          {view === "knowledge" && <Library documents={workspace.documents} upload={upload} remove={remove} busy={busy} />}
+          {view === "knowledge" && <Library documents={workspace.documents} upload={upload} remove={remove} busy={busy} reindex={reindex} generative={!demo} />}
           {view === "insights" && <Dashboard metrics={metrics} loading={metricsLoading} retry={() => void refreshMetrics()} />}
-          {view === "agent" && <AgentSettings key={JSON.stringify(workspace.settings)} initial={workspace.settings} mode={workspace.mode} busy={busy} save={save} />}
+          {view === "agent" && <AgentSettings key={JSON.stringify(workspace.settings)} initial={workspace.settings} mode={workspace.mode}
+            busy={busy} save={save} connection={workspace.ai} updateConnection={updateConnection} />}
+          {view === "playground" && <Playground mode={workspace.mode} settings={workspace.settings} connection={workspace.ai} openAgent={() => navigate("agent")} />}
           {view === "preferences" && <PreferencesView />}
         </>}
         {view !== "inbox" && <footer className="app-footer">{demo ?

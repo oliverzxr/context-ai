@@ -25,11 +25,26 @@ test("fits the workspace and opens its evidence at every supported width", async
     } else {
       await page.getByRole("button", { name: "Close customer panel" }).click();
     }
-    for (const name of ["Data", "Insights", "Agent settings", "Settings"]) {
+    for (const name of ["Data", "Insights", "Agent settings", "Settings", "Playground"]) {
       await nav.getByRole("button", { name, exact: true }).click();
       expect(await page.evaluate(() => document.documentElement.scrollWidth), `${name} at ${width}px`).toBe(width);
     }
   }
+});
+
+test("keeps playground responses and simulated handoffs out of support metrics", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByText("Demo mode", { exact: true })).toBeVisible();
+  const before = await (await page.request.get("/api/metrics")).json();
+  await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Playground" }).click();
+  await page.getByRole("textbox", { name: "Test question" }).fill("How many days do I have to return my order?");
+  await page.getByRole("button", { name: "Run test" }).click();
+  await expect(page.getByText("Returns & exchanges.md", { exact: true }).first()).toBeVisible();
+  const unknown = await page.request.post("/api/playground", { data: { content: "What is the diameter of Neptune?" } });
+  expect(unknown.ok()).toBe(true);
+  expect(await unknown.json()).toMatchObject({ outcome: "insufficient", simulatedHandoff: true, citations: [] });
+  expect(await (await page.request.get("/api/metrics")).json()).toEqual(before);
+  expect((await page.request.put("/api/ai/credential", { data: {} })).status()).toBe(404);
 });
 
 test("persists the inbox preferences and previews indexed PDF passages", async ({ page }) => {

@@ -1,13 +1,15 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { supportStatuses, type StreamEvent, type Workspace } from "@/lib/contracts";
+import { geminiModels, replyLanguages, supportStatuses, tones, type Message, type PlaygroundRun, type StreamEvent, type Workspace } from "@/lib/contracts";
 import { answer } from "./answer";
 import { config, LIMITS } from "./config";
 import { database, type Database } from "./db";
 import { AppError, publicError } from "./errors";
 import { extract } from "./knowledge";
 import { embeddings, retrieve } from "./retrieval";
+import * as credentials from "./credentials";
+import { configuredEmbeddingModel, googleRuntime, vectorSpace, type Runtime } from "./provider";
 import * as store from "./store";
 
 const sessionCookie = "contextai_session";
@@ -16,7 +18,13 @@ const sessionId = (token: string) => createHash("sha256").update(token).digest("
 const string = (max: number) => z.string().trim().min(1).max(max);
 const messageSchema = z.object({ content: string(LIMITS.messageLength) }).strict();
 const statusSchema = z.object({ status: z.enum(supportStatuses) }).strict();
-const settingsSchema = z.object({ name: string(32), instructions: string(LIMITS.instructions), autoHandoff: z.boolean() }).strict();
+const settingsSchema = z.object({ name: string(32), instructions: string(LIMITS.instructions), autoHandoff: z.boolean(),
+  tone: z.enum(tones).optional(), replyLanguage: z.enum(replyLanguages).optional() }).strict();
+const credentialSchema = z.object({ key: string(256).optional(), model: z.enum(geminiModels) }).strict();
+const trialSchema = messageSchema.extend({
+  history: z.array(z.object({ role: z.enum(["visitor", "agent"]), content: string(LIMITS.messageLength) }).strict()).max(4).optional(),
+  settings: settingsSchema.optional(),
+}).strict();
 const json = (data: unknown, status = 200) => NextResponse.json(data, { status, headers: { "Cache-Control": "no-store" } });
 const loopbackHost = /^(localhost|127\.0\.0\.1|\[::1\])(?::(\d{1,5}))?$/i;
 
@@ -93,7 +101,8 @@ async function workspaceResponse(db: Database, request: NextRequest, workspace: 
     store.conversations(db.query, workspace), store.settings(db.query, workspace), store.documents(db.query, workspace),
   ]);
   const thread = conversations[0] ? await store.thread(db.query, workspace, conversations[0].id) : null;
-  const result: Workspace = { mode: config().AI_MODE, conversations, settings, documents, thread };
+  const result: Workspace = { mode: config().AI_MODE, conversations, settings, documents, thread,
+    ai: await credentials.connection(db.query, workspace) };
   const response = json(result);
   if (token) response.cookies.set(sessionCookie, token, {
     httpOnly: true, sameSite: "lax", secure: request.nextUrl.protocol === "https:" || process.env.VERCEL === "1",
@@ -119,12 +128,8 @@ async function streamReply(db: Database, workspace: string, id: string, request:
         const [current, settings] = await Promise.all([
           store.thread(db.query, workspace, id), store.settings(db.query, workspace),
         ]);
-        const preceding = current.messages.findLast((message) => message.role === "visitor");
-        const followUp = /^(and |what about |how about |what if |e se )/i.test(content) && preceding;
-        const search = followUp && config().AI_MODE !== "demo" ? `${preceding.content}\n${content}` : content;
-        const evidence = status === "open" ? await retrieve(db.query, workspace, search, signal) : [];
-        const reply = status === "open" ? await answer(content, evidence, settings, current.messages,
-          (text) => send({ type: "delta", text }), signal) : null;
+        const reply = status === "open" ? await runAnswer(db, workspace, content, settings, current.messages,
+          (text) => send({ type: "delta", text }), signal).then((run) => run.reply) : null;
         signal.throwIfAborted();
         const nextStatus = reply?.outcome === "insufficient" && settings.autoHandoff ? "waiting" : status;
         const thread = await store.saveTurn(db, workspace, id, lease, content, count === 0, nextStatus, reply);
@@ -146,6 +151,17 @@ async function streamReply(db: Database, workspace: string, id: string, request:
   });
 }
 
+async function runAnswer(db: Database, workspace: string, question: string, settings: Workspace["settings"],
+  history: Message[], emit: (text: string) => void, signal: AbortSignal) {
+  const runtime = await credentials.runtimeFor(db.query, workspace);
+  const preceding = history.findLast((message) => message.role === "visitor");
+  const followUp = /^(and |what about |how about |what if |e se |e para |e quanto )/i.test(question) && preceding;
+  const search = followUp ? `${question}\n${preceding.content}` : question;
+  const evidence = await retrieve(db.query, workspace, search, signal, runtime);
+  const reply = await answer(question, evidence, settings, history, emit, signal, runtime);
+  return { reply, evidence, runtime };
+}
+
 async function upload(db: Database, workspace: string, request: NextRequest) {
   await store.chargeMutation(db, workspace, "upload");
   const body = await boundedBody(request, LIMITS.uploadBytes + 8192);
@@ -157,18 +173,90 @@ async function upload(db: Database, workspace: string, request: NextRequest) {
     [workspace, document.digest]);
   if (existing.length) throw new AppError(409, "duplicate_file", "This document is already indexed.");
   await store.chargeDocumentEmbeddings(db.query, document.passages.length);
-  const vectors = await embeddings(document.passages.map((passage) => passage.content), "document", request.signal);
-  return json(await store.importDocument(db, workspace, document, vectors), 201);
+  const runtime = await credentials.runtimeFor(db.query, workspace);
+  const vectors = await embeddings(document.passages.map((passage) => passage.content), "document", request.signal, runtime);
+  return json(await store.importDocument(db, workspace, document, vectors, vectorSpace(runtime)), 201);
+}
+
+async function verifyGemini(runtime: Runtime, signal: AbortSignal) {
+  if (runtime.kind !== "generative") throw new AppError(409, "credential_required", "Configure Gemini before testing.");
+  const { generateText } = await import("ai");
+  await embeddings(["Fieldwork calibration fixture"], "query", signal, runtime);
+  const result = await generateText({ model: runtime.provider.language, prompt: "Reply with OK.", maxOutputTokens: 24,
+    maxRetries: 0, abortSignal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+    providerOptions: { google: { thinkingConfig: { thinkingLevel: "minimal" } } } });
+  if (result.finishReason === "error") throw new AppError(503, "provider_unavailable", "Gemini could not complete the connection test.");
+}
+
+async function reindex(db: Database, workspace: string, signal: AbortSignal) {
+  const runtime = await credentials.runtimeFor(db.query, workspace);
+  const model = vectorSpace(runtime);
+  const rows = await db.query<{ id: string; content: string }>(`SELECT id, content FROM contextai.chunks
+    WHERE workspace = $1 AND embedding_model <> $2 ORDER BY document, position LIMIT 96`, [workspace, model]);
+  if (!rows.length) return json({ count: 0 });
+  await store.chargeDocumentEmbeddings(db.query, rows.length);
+  const vectors = await embeddings(rows.map((row) => row.content), "document", signal, runtime);
+  const updated = await db.query(`UPDATE contextai.chunks c SET embedding_model = $2, embedding = data.embedding::extensions.vector
+    FROM jsonb_to_recordset($3::jsonb) AS data(id uuid, embedding text) WHERE c.workspace = $1 AND c.id = data.id
+      AND c.embedding_model <> $2 RETURNING c.id`,
+  [workspace, model, JSON.stringify(rows.map((row, index) => ({ id: row.id, embedding: JSON.stringify(vectors[index]) })))]);
+  return json({ count: updated.length });
 }
 
 async function dispatch(request: NextRequest, path: string[]) {
   if (request.method !== "GET") forbidCrossOrigin(request);
+  const { AI_MODE: mode } = config();
+  if (mode !== "demo" && (!loopbackHost.test(request.nextUrl.hostname) || !loopbackHost.test(request.headers.get("host") ?? ""))) {
+    throw new AppError(403, "local_only", "Generative workspaces are only available on a loopback address.");
+  }
   const db = await database();
   const workspace = await session(db, request);
   const route = path.join("/");
   const method = request.method;
   if (route === "workspace" && method === "GET") return workspaceResponse(db, request, workspace);
   if (!workspace) throw new AppError(401, "session_required", "Open the workspace to start a session.");
+  if (path[0] === "ai" && mode === "demo") throw new AppError(404, "not_found", "This endpoint does not exist.");
+  if (route === "ai/unlock" && method === "POST") {
+    const { token } = await readJson(request, z.object({ token: string(256) }).strict());
+    await store.charge(db.query, "local-unlock:minute", 8, 60);
+    await credentials.unlockWorkspace(db.query, workspace, token);
+    return json(await credentials.connection(db.query, workspace));
+  }
+  if (mode !== "demo") await credentials.requireLocalAccess(db.query, workspace);
+  if (route === "ai/test" && method === "POST") {
+    await store.chargeMutation(db, workspace, "chat");
+    await verifyGemini(await credentials.runtimeFor(db.query, workspace), request.signal);
+    return json({ checkedAt: new Date().toISOString() });
+  }
+  if (route === "ai/credential" && mode === "byok") {
+    if (method === "DELETE") {
+      await store.chargeMutation(db, workspace, "edit");
+      await credentials.removeCredential(db.query, workspace);
+      return json(await credentials.connection(db.query, workspace));
+    }
+    if (method === "PUT") {
+      const { key, model } = await readJson(request, credentialSchema);
+      await store.chargeMutation(db, workspace, "chat");
+      const apiKey = key ?? (await credentials.localCredential(db.query, workspace)).key;
+      await verifyGemini(await googleRuntime(apiKey, model, configuredEmbeddingModel()), request.signal);
+      await credentials.saveCredential(db.query, workspace, apiKey, model);
+      return json(await credentials.connection(db.query, workspace));
+    }
+  }
+  if (route === "playground" && method === "POST") {
+    const payload = await readJson(request, trialSchema);
+    await store.chargeMutation(db, workspace, "chat");
+    const settings = payload.settings ?? await store.settings(db.query, workspace);
+    const history: Message[] = (payload.history ?? []).map(({ role, content }, index) =>
+      ({ id: String(index), role, content, citations: [], outcome: null, createdAt: "" }));
+    const start = performance.now();
+    const { reply, evidence, runtime } = await runAnswer(db, workspace, payload.content, settings, history, () => {}, request.signal);
+    const result: PlaygroundRun = { ...reply, evidence, simulatedHandoff: reply.outcome === "insufficient" && settings.autoHandoff,
+      generationModel: runtime.kind === "demo" ? "local-extractive" : runtime.provider.generationModel,
+      embeddingModel: runtime.kind === "demo" ? vectorSpace(runtime) : runtime.provider.embeddingModel,
+      latencyMs: Math.round(performance.now() - start) };
+    return json(result);
+  }
   if (route === "metrics" && method === "GET") return json(await store.metrics(db.query, workspace));
   if (route === "conversations" && method === "GET") return json(await store.conversations(db.query, workspace));
   if (route === "conversations" && method === "POST") {
@@ -183,6 +271,10 @@ async function dispatch(request: NextRequest, path: string[]) {
   }
   if (route === "documents" && method === "GET") return json(await store.documents(db.query, workspace));
   if (route === "documents" && method === "POST") return upload(db, workspace, request);
+  if (route === "documents/reindex" && method === "POST") {
+    await store.chargeMutation(db, workspace, "upload");
+    return reindex(db, workspace, request.signal);
+  }
   const [resource, id, action] = path;
   if (!z.uuid().safeParse(id).success || path.length > 3) {
     throw new AppError(404, "not_found", "This endpoint does not exist.");

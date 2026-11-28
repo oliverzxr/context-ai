@@ -3,10 +3,11 @@ import {
   BarChart3, BookOpen, Check, FileCode2, FileText, Headphones, Inbox, LoaderCircle,
   RefreshCw, Search, Trash2, Upload,
 } from "lucide-react";
-import type { DocumentRecord, IndexedDocument, Metrics, Mode, Settings } from "@/lib/contracts";
+import { replyLanguages, tones, type AiConnection, type DocumentRecord, type IndexedDocument, type Metrics, type Mode, type Settings } from "@/lib/contracts";
 import { Brand, shortDate, StatusTag } from "./ui";
 import { api } from "@/lib/client";
 import { useLanguage } from "./language";
+import { ConnectionPanel } from "./ai";
 
 const formats = {
   md: { label: "MD", name: "Markdown", icon: FileCode2 },
@@ -21,8 +22,9 @@ function documentSize(bytes: number) {
   return `${new Intl.NumberFormat("en", { maximumFractionDigits: 1 }).format(bytes / 1024)} KB`;
 }
 
-export function Library({ documents, upload, remove, busy }: {
+export function Library({ documents, upload, remove, busy, reindex, generative }: {
   documents: DocumentRecord[]; upload: (file: File) => Promise<boolean>; remove: (id: string) => void; busy: boolean;
+  reindex: () => void; generative: boolean;
 }) {
   const { t, locale } = useLanguage();
   const input = useRef<HTMLInputElement>(null);
@@ -79,7 +81,12 @@ export function Library({ documents, upload, remove, busy }: {
       <div className="source-overview">
         <div className="source-overview-header">
           <h2>{t("Sources by format", "Fontes por formato")}</h2>
-          <button className="button primary" type="button" onClick={() => input.current?.click()} disabled={busy || !!indexing}><Upload size={16} aria-hidden="true" /> {t("Import document", "Importar documento")}</button>
+          <div className="ai-actions">
+            {generative && !!documents.length && <button className="button secondary" type="button" onClick={reindex} disabled={busy || !!indexing}>
+              <RefreshCw size={16} aria-hidden="true" /> {t("Reindex passages", "Reindexar passagens")}
+            </button>}
+            <button className="button primary" type="button" onClick={() => input.current?.click()} disabled={busy || !!indexing}><Upload size={16} aria-hidden="true" /> {t("Import document", "Importar documento")}</button>
+          </div>
         </div>
         <ul className="source-shelf">
           {sourceFormats.map((format) => {
@@ -188,14 +195,16 @@ export function Library({ documents, upload, remove, busy }: {
   </div>;
 }
 
-export function AgentSettings({ initial, mode, busy, save }: {
+export function AgentSettings({ initial, mode, busy, save, connection, updateConnection }: {
   initial: Settings; mode: Mode; busy: boolean; save: (settings: Settings) => Promise<boolean>;
+  connection: AiConnection; updateConnection: (value: AiConnection) => void;
 }) {
   const { t } = useLanguage();
   const demo = mode === "demo";
   const [settings, change] = useState(initial);
   const [saving, setSaving] = useState(false);
-  const dirty = settings.name !== initial.name || settings.instructions !== initial.instructions || settings.autoHandoff !== initial.autoHandoff;
+  const dirty = settings.name !== initial.name || settings.instructions !== initial.instructions || settings.autoHandoff !== initial.autoHandoff ||
+    settings.tone !== initial.tone || settings.replyLanguage !== initial.replyLanguage;
   async function submit(event: FormEvent) {
     event.preventDefault();
     setSaving(true);
@@ -204,11 +213,25 @@ export function AgentSettings({ initial, mode, busy, save }: {
   }
   return <div className="settings-layout">
     <section className="settings-panel" aria-labelledby="agent-behavior">
-      <div className="view-heading agent-view-heading"><Brand /><div><h2 id="agent-behavior">{t("Agent behavior", "Comportamento do agente")}</h2>
+      <div className="view-heading agent-view-heading"><Brand /><div><h2 id="agent-behavior">{t("Agent identity and behavior", "Identidade e comportamento")}</h2>
         <p>{t("Configure the agent that replies to visitors.", "Configure o agente que responde aos visitantes.")}</p></div></div>
       <form className="settings-form" onSubmit={submit} aria-busy={saving}>
         <div className="field"><label htmlFor="agent-name">{t("Agent name", "Nome do agente")}</label>
           <input id="agent-name" maxLength={32} required value={settings.name} readOnly={saving} onChange={(event) => change({ ...settings, name: event.target.value })} /></div>
+        {!demo && <div className="agent-options">
+          <div className="field"><label htmlFor="agent-tone">{t("Reply tone", "Tom das respostas")}</label>
+            <select id="agent-tone" value={settings.tone ?? "concise"} disabled={saving} onChange={(event) =>
+              change({ ...settings, tone: event.target.value as Settings["tone"] })}>
+              {tones.map((value) => <option key={value} value={value}>{value === "concise" ? t("Concise", "Conciso") :
+                value === "friendly" ? t("Friendly", "Cordial") : t("Formal", "Formal")}</option>)}
+            </select></div>
+          <div className="field"><label htmlFor="reply-language">{t("Reply language", "Idioma das respostas")}</label>
+            <select id="reply-language" value={settings.replyLanguage ?? "auto"} disabled={saving} onChange={(event) =>
+              change({ ...settings, replyLanguage: event.target.value as Settings["replyLanguage"] })}>
+              {replyLanguages.map((value) => <option key={value} value={value}>{value === "auto" ?
+                t("Match visitor", "Idioma do visitante") : value === "pt-BR" ? "Português (Brasil)" : "English (US)"}</option>)}
+            </select></div>
+        </div>}
         <div className="field"><div className="field-title"><label htmlFor="agent-instructions">{t("Reply instructions", "Instruções de resposta")}</label><span aria-hidden="true">{settings.instructions.length}/1200</span></div>
           <textarea id="agent-instructions" rows={5} maxLength={1200} required value={settings.instructions} readOnly={saving}
             onChange={(event) => change({ ...settings, instructions: event.target.value })} aria-describedby="instructions-help" />
@@ -220,7 +243,7 @@ export function AgentSettings({ initial, mode, busy, save }: {
           <span className="toggle-track" aria-hidden="true" />
         </label>
         <div className="settings-actions"><span>{dirty ? t("Unsaved changes", "Alterações não salvas") : t("Changes saved", "Alterações salvas")}</span>
-          <button className="button primary" type="submit" disabled={!dirty || !settings.name.trim() || !settings.instructions.trim() || busy}>
+          <button className="button primary" type="submit" disabled={!dirty || !settings.name.trim() || !settings.instructions.trim() || busy || !connection.unlocked}>
             {saving ? <LoaderCircle size={16} className="spin" aria-hidden="true" /> : <Check size={16} aria-hidden="true" />}
             {saving ? t("Saving…", "Salvando…") : t("Save settings", "Salvar configurações")}
           </button>
@@ -228,10 +251,7 @@ export function AgentSettings({ initial, mode, busy, save }: {
       </form>
     </section>
     <div className="settings-secondary">
-      <section className="view-panel"><div className="view-heading"><div>
-        <h2>{t("AI provider", "Provedor de IA")}</h2><p>{demo ? t("Local demonstration", "Demonstração local") : mode === "gemini" ? "Google Gemini" : "AI Gateway"}</p>
-      </div></div><div className="provider-note">{demo ? t("Replies quote indexed passages.", "As respostas citam trechos indexados.") :
-        t("The server manages the active connection.", "O servidor gerencia a conexão ativa.")}</div></section>
+      <ConnectionPanel mode={mode} connection={connection} update={updateConnection} />
       <section className="handoff-preview" aria-labelledby="preview-heading">
         <h2 id="preview-heading">{t("Handoff preview", "Prévia do encaminhamento")}</h2><p>{t("See how your draft handles a question with no matching evidence.", "Veja o que acontece quando uma pergunta não encontra evidência na base.")}</p>
         <div className="preview-flow" role="status">

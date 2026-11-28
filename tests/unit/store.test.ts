@@ -1,6 +1,8 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { openDatabase, type Database } from "@/server/db";
+import { connection, decryptCredential, localCredential, saveCredential, unlockWorkspace } from "@/server/credentials";
+import { config } from "@/server/config";
 import { extract } from "@/server/knowledge";
 import { demoEmbedding, retrieve } from "@/server/retrieval";
 import * as store from "@/server/store";
@@ -67,5 +69,34 @@ describe("workspace persistence", () => {
     await expect(store.charge(db.query, bucket, 4, 3600, 5)).rejects.toMatchObject({ code: "rate_limited" });
     await expect(store.charge(db.query, bucket, 4, 3600, 4)).resolves.toBeUndefined();
     await expect(store.charge(db.query, bucket, 4, 3600)).rejects.toMatchObject({ code: "rate_limited" });
+  });
+
+  it("binds the local access grant and encrypted Gemini key to one workspace", async () => {
+    const token = randomBytes(32).toString("base64url");
+    const mockKey = "synthetic-credential-for-a-unit-test";
+    const originalDatabaseUrl = process.env.DATABASE_URL;
+    vi.stubEnv("AI_MODE", "byok");
+    vi.stubEnv("PUBLIC_DEMO", "false");
+    vi.stubEnv("VERCEL", "");
+    vi.stubEnv("CONTEXTAI_LOCAL_ACCESS_TOKEN", token);
+    vi.stubEnv("CONTEXTAI_KEY_ENCRYPTION_KEY", randomBytes(32).toString("base64url"));
+    try {
+      await expect(unlockWorkspace(db.query, first, "wrong access token")).rejects.toMatchObject({ status: 403 });
+      await unlockWorkspace(db.query, first, token);
+      await saveCredential(db.query, first, mockKey, "gemini-3.1-flash-lite");
+      const [row] = await db.query<{ encrypted_key: string }>("SELECT encrypted_key FROM contextai.gemini_credentials WHERE workspace = $1", [first]);
+      expect(row.encrypted_key).not.toContain(mockKey);
+      expect(() => decryptCredential(second, row.encrypted_key)).toThrow();
+      expect(await localCredential(db.query, first)).toMatchObject({ key: mockKey });
+      expect(await connection(db.query, second)).toMatchObject({ unlocked: false, keyConfigured: false });
+      expect(JSON.stringify(await connection(db.query, first))).not.toContain(mockKey);
+      vi.stubEnv("PUBLIC_DEMO", "true");
+      vi.stubEnv("DATABASE_URL", "postgresql://test@localhost:5432/contextai");
+      expect(config().AI_MODE).toBe("demo");
+    } finally {
+      vi.stubEnv("DATABASE_URL", originalDatabaseUrl);
+      vi.stubEnv("PUBLIC_DEMO", "false");
+      vi.stubEnv("AI_MODE", "demo");
+    }
   });
 });

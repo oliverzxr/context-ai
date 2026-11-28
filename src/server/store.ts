@@ -4,7 +4,7 @@ import { config, LIMITS } from "./config";
 import type { Database, Query } from "./db";
 import { AppError } from "./errors";
 import type { ExtractedDocument } from "./knowledge";
-import { embeddingModel } from "./retrieval";
+import { demoEmbeddingId } from "./provider";
 import { seedDemo } from "./seed";
 
 const conversationFields = 'id, title, visitor, status, preview, updated_at AS "updatedAt"';
@@ -96,13 +96,14 @@ export async function createConversation(db: Database, workspace: string) {
 
 export async function settings(query: Query, workspace: string): Promise<Settings> {
   const [record] = await query<Settings>(
-    'SELECT name, instructions, auto_handoff AS "autoHandoff" FROM contextai.workspaces WHERE id = $1', [workspace]);
+    'SELECT name, instructions, auto_handoff AS "autoHandoff", tone, reply_language AS "replyLanguage" FROM contextai.workspaces WHERE id = $1', [workspace]);
   return record;
 }
 
 export async function saveSettings(query: Query, workspace: string, value: Settings) {
-  await query("UPDATE contextai.workspaces SET name = $2, instructions = $3, auto_handoff = $4 WHERE id = $1",
-    [workspace, value.name, value.instructions, value.autoHandoff]);
+  await query(`UPDATE contextai.workspaces SET name = $2, instructions = $3, auto_handoff = $4,
+    tone = coalesce($5, tone), reply_language = coalesce($6, reply_language) WHERE id = $1`,
+    [workspace, value.name, value.instructions, value.autoHandoff, value.tone ?? null, value.replyLanguage ?? null]);
   return settings(query, workspace);
 }
 
@@ -120,7 +121,8 @@ export async function indexedDocument(query: Query, workspace: string, id: strin
   return { document: { ...record, chunks: passages.length }, passages };
 }
 
-export async function importDocument(db: Database, workspace: string, document: ExtractedDocument, vectors: number[][]) {
+export async function importDocument(db: Database, workspace: string, document: ExtractedDocument, vectors: number[][],
+  model = demoEmbeddingId) {
   return db.transaction(async (query) => {
     await query("SELECT id FROM contextai.workspaces WHERE id = $1 FOR UPDATE", [workspace]);
     const [{ count }] = await query<{ count: number }>(
@@ -131,7 +133,6 @@ export async function importDocument(db: Database, workspace: string, document: 
       VALUES ($1, $2, $3, $4, $5) ON CONFLICT (workspace, digest) DO NOTHING RETURNING ${documentFields}`,
       [workspace, document.name, document.format, document.digest, document.size]);
     if (!record) throw new AppError(409, "duplicate_file", "This document is already indexed.");
-    const model = embeddingModel();
     await query(`
       INSERT INTO contextai.chunks (workspace, document, position, page, content, embedding_model, embedding)
       SELECT $1, $2, row.position, row.page, row.content, $3, row.embedding::extensions.vector

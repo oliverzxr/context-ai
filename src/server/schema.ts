@@ -11,6 +11,17 @@ CREATE TABLE IF NOT EXISTS contextai.workspaces (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
+ALTER TABLE contextai.workspaces ADD COLUMN IF NOT EXISTS local_access text;
+ALTER TABLE contextai.workspaces ADD COLUMN IF NOT EXISTS tone text NOT NULL DEFAULT 'concise';
+ALTER TABLE contextai.workspaces ADD COLUMN IF NOT EXISTS reply_language text NOT NULL DEFAULT 'auto';
+
+CREATE TABLE IF NOT EXISTS contextai.gemini_credentials (
+  workspace text PRIMARY KEY REFERENCES contextai.workspaces(id) ON DELETE CASCADE,
+  encrypted_key text NOT NULL,
+  generation_model text NOT NULL,
+  checked_at timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS contextai.conversations (
   workspace text NOT NULL REFERENCES contextai.workspaces(id) ON DELETE CASCADE,
   id uuid NOT NULL DEFAULT gen_random_uuid(),
@@ -102,6 +113,7 @@ CREATE INDEX IF NOT EXISTS contextai_retrieval ON contextai.chunks (workspace, e
 CREATE INDEX IF NOT EXISTS contextai_document_chunks ON contextai.chunks (workspace, document);
 CREATE INDEX IF NOT EXISTS contextai_usage_window ON contextai.rate_limits (window_start);
 ALTER TABLE contextai.workspaces ENABLE ROW LEVEL SECURITY;
+ALTER TABLE contextai.gemini_credentials ENABLE ROW LEVEL SECURITY;
 ALTER TABLE contextai.conversations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE contextai.messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE contextai.conversation_events ENABLE ROW LEVEL SECURITY;
