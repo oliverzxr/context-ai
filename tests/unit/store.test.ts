@@ -33,6 +33,7 @@ describe("workspace persistence", () => {
   });
 
   it("reserves one active turn and persists both messages and the human reply", async () => {
+    const before = await store.metrics(db.query, first);
     const conversation = await store.createConversation(db, first);
     const lease = randomUUID();
     await store.reserveTurn(db, first, conversation.id, lease);
@@ -44,7 +45,9 @@ describe("workspace persistence", () => {
     expect(final.messages.map(({ role }) => role)).toEqual(["visitor", "agent", "operator"]);
     await store.setStatus(db, first, conversation.id, "resolved");
     await expect(store.reserveTurn(db, first, conversation.id, randomUUID())).rejects.toMatchObject({ code: "conversation_resolved" });
-    expect(await store.metrics(db.query, first)).toMatchObject({ total: 4, resolved: 2, grounded: 3, insufficient: 1 });
+    expect(await store.metrics(db.query, first)).toMatchObject({
+      total: before.total + 1, resolved: before.resolved + 1, grounded: before.grounded, insufficient: before.insufficient + 1,
+    });
   });
 
   it("applies usage limits atomically under concurrent requests", async () => {

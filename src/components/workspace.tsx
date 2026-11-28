@@ -1,23 +1,35 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { ArrowUpRight, BarChart3, BookOpen, ChevronDown, ChevronRight, CircleHelp, Inbox as InboxIcon, Layers2, PanelLeftClose, PanelLeftOpen, Settings2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowUpRight, BarChart3, BookOpen, ChevronDown, CircleHelp, Layers2, MessageSquareMore, PanelLeftClose, PanelLeftOpen, Search, Settings2, Sparkles, Zap } from "lucide-react";
 import type { Conversation, DocumentRecord, Metrics, Settings, Status, Thread, Workspace } from "@/lib/contracts";
 import { api, loadWorkspace, streamMessage } from "@/lib/client";
 import { Inbox } from "./inbox";
 import { Brand, Notice } from "./ui";
-import { useThemeEnvironment } from "./theme";
+import { ThemePicker, useThemeEnvironment } from "./theme";
+import { LanguageProvider, useLanguage } from "./language";
 import { AgentSettings, BootstrapState, Dashboard, Library } from "./views";
 
 const navigation = {
-  inbox: { title: "Inbox", heading: "Inbox", icon: InboxIcon, description: "Review conversations and the sources behind agent replies." },
-  knowledge: { title: "Knowledge", heading: "Knowledge base", icon: BookOpen, description: "Manage the documents your agent can cite in a reply." },
-  insights: { title: "Insights", heading: "Insights", icon: BarChart3, description: "Track support activity and how often the agent finds evidence." },
-  agent: { title: "Agent settings", heading: "Agent settings", icon: Settings2, description: "Configure the support agent and your workspace appearance." },
-};
+  inbox: { title: ["Inbox", "Inbox"], heading: ["Inbox", "Inbox"], icon: MessageSquareMore,
+    description: ["Chat, resolve, and track conversations with AI-assisted support.", "Converse, resolva e acompanhe os atendimentos com o suporte assistido por IA."] },
+  knowledge: { title: ["Knowledge", "Base de conhecimento"], heading: ["Knowledge base", "Base de conhecimento"], icon: BookOpen,
+    description: ["Manage the documents your agent can cite in a reply.", "Gerencie os documentos que o agente pode citar nas respostas."] },
+  insights: { title: ["Insights", "Insights"], heading: ["Insights", "Insights"], icon: BarChart3,
+    description: ["Track support activity and how often the agent finds evidence.", "Acompanhe o atendimento e o uso de evidências nas respostas."] },
+  agent: { title: ["Agent settings", "Agente"], heading: ["Agent settings", "Configurações do agente"], icon: Sparkles,
+    description: ["Configure the support agent and your workspace appearance.", "Configure o agente que atende seus clientes."] },
+  preferences: { title: ["Settings", "Configurações"], heading: ["Settings", "Configurações"], icon: Settings2,
+    description: ["Choose the language and appearance of your workspace.", "Escolha o idioma e a aparência do workspace."] },
+} as const;
 type View = keyof typeof navigation;
 
 export function WorkspaceApp() {
+  return <LanguageProvider><WorkspaceContent /></LanguageProvider>;
+}
+
+function WorkspaceContent() {
+  const { t } = useLanguage();
   useThemeEnvironment();
   const [view, setView] = useState<View>("inbox");
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
@@ -29,6 +41,19 @@ export function WorkspaceApp() {
   const [notice, setNotice] = useState("");
   const [pending, setPending] = useState<{ content: string; draft: string } | null>(null);
   const [railCollapsed, setRailCollapsed] = useState(false);
+  const [search, setSearch] = useState("");
+  const searchInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    function focusSearch(event: KeyboardEvent) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        searchInput.current?.focus();
+      }
+    }
+    window.addEventListener("keydown", focusSearch);
+    return () => window.removeEventListener("keydown", focusSearch);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -40,7 +65,7 @@ export function WorkspaceApp() {
   }, []);
 
   function describeError(failure: unknown) {
-    setError(failure instanceof Error ? failure.message : "Something went wrong. Please try again.");
+    setError(failure instanceof Error ? failure.message : t("Something went wrong. Please try again.", "Algo deu errado. Tente novamente."));
   }
 
   async function retry() {
@@ -84,12 +109,12 @@ export function WorkspaceApp() {
     finally { setMetricsLoading(false); }
   }
 
-  function navigate(next: View) {
+  function navigate(next: View, focus = true) {
     setView(next);
     setNotice("");
     setError("");
     if (next === "insights") void refreshMetrics();
-    requestAnimationFrame(() => document.getElementById("page-title")?.focus({ preventScroll: true }));
+    if (focus) requestAnimationFrame(() => document.getElementById("page-title")?.focus({ preventScroll: true }));
   }
 
   function select(id: string) {
@@ -123,8 +148,9 @@ export function WorkspaceApp() {
     if (!id) return;
     void run(async () => {
       recordThread(await api<Thread>(`conversations/${id}/status`, "PATCH", { status }));
-      setNotice(status === "waiting" ? "Conversation added to the human queue." :
-        status === "resolved" ? "Conversation marked resolved." : "Conversation returned to the agent.");
+      setNotice(status === "waiting" ? t("Conversation added to the human queue.", "Conversa encaminhada para a fila humana.") :
+        status === "resolved" ? t("Conversation marked resolved.", "Conversa marcada como resolvida.") :
+          t("Conversation returned to the agent.", "Conversa devolvida ao agente."));
     });
   }
 
@@ -134,7 +160,7 @@ export function WorkspaceApp() {
       body.set("file", file);
       const document = await api<DocumentRecord>("documents", "POST", body);
       setWorkspace((current) => current && ({ ...current, documents: [document, ...current.documents] }));
-      setNotice(`Indexed ${document.name}.`);
+      setNotice(t(`Indexed ${document.name}.`, `${document.name} indexado.`));
     });
   }
 
@@ -142,7 +168,7 @@ export function WorkspaceApp() {
     void run(async () => {
       await api(`documents/${id}`, "DELETE");
       setWorkspace((current) => current && ({ ...current, documents: current.documents.filter((item) => item.id !== id) }));
-      setNotice("Document removed from retrieval.");
+      setNotice(t("Document removed from retrieval.", "Documento removido da base de conhecimento."));
     });
   }
 
@@ -150,22 +176,25 @@ export function WorkspaceApp() {
     return run(async () => {
       const saved = await api<Settings>("settings", "PUT", settings);
       setWorkspace((current) => current && ({ ...current, settings: saved }));
-      setNotice("Agent settings saved.");
+      setNotice(t("Agent settings saved.", "Configurações do agente salvas."));
     });
   }
 
   const mode = workspace?.mode;
   const demo = mode === "demo";
   const viewInfo = navigation[view];
-  const waiting = workspace?.conversations.filter((item) => item.status === "waiting").length ?? 0;
-  const workspaceName = demo ? "Fieldwork Supply" : "Support workspace";
+  const conversations = workspace?.conversations ?? [];
+  const waiting = conversations.filter((item) => item.status === "waiting").length;
+  const resolved = conversations.filter((item) => item.status === "resolved").length;
+  const workspaceName = demo ? "Fieldwork Supply" : t("Support workspace", "Workspace de atendimento");
   return <div className="app-shell" data-view={view} data-rail={railCollapsed ? "compact" : "full"}>
-    <a className="skip-link" href="#main">Skip to content</a>
+    <a className="skip-link" href="#main">{t("Skip to content", "Ir para o conteúdo")}</a>
     <aside className="sidebar">
       <div className="brand-row">
         <div className="brand" aria-label="ContextAI"><Brand /><span>Context<span>AI</span></span></div>
         <button className="icon-button rail-toggle" type="button" aria-controls="workspace-nav" aria-expanded={!railCollapsed}
-          aria-label={railCollapsed ? "Expand sidebar" : "Collapse sidebar"} title={railCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+          aria-label={railCollapsed ? t("Expand sidebar", "Expandir menu") : t("Collapse sidebar", "Recolher menu")}
+          title={railCollapsed ? t("Expand sidebar", "Expandir menu") : t("Collapse sidebar", "Recolher menu")}
           onClick={() => setRailCollapsed((collapsed) => !collapsed)}>
           {railCollapsed ? <PanelLeftOpen size={16} aria-hidden="true" /> : <PanelLeftClose size={16} aria-hidden="true" />}
         </button>
@@ -173,12 +202,13 @@ export function WorkspaceApp() {
       {mode && <details className="workspace-switch">
         <summary className="workspace-label" title={workspaceName}>
           <span className="workspace-mark"><Layers2 size={16} aria-hidden="true" /></span>
-          <span className="workspace-identity"><strong>{workspaceName}</strong><small>{demo ? "Sample workspace" : "Browser workspace"}</small></span>
+          <span className="workspace-identity"><strong>{workspaceName}</strong><small>{t("Customer support", "Suporte ao cliente")}</small></span>
           <ChevronDown className="workspace-chevron" size={14} aria-hidden="true" />
         </summary>
         <div className="workspace-details">
           <strong>{workspaceName}</strong>
-          <p>{demo ? "Fictional customers and example documents for exploring ContextAI." : "Documents and conversations are tied to this browser session."}</p>
+          <p>{demo ? t("Fictional customers and example documents for exploring ContextAI.", "Clientes fictícios e documentos de exemplo para explorar o ContextAI.") :
+            t("Documents and conversations are tied to this browser session.", "Documentos e conversas vinculados a esta sessão do navegador.")}</p>
         </div>
       </details>}
       <p className="nav-heading">Workspace</p>
@@ -186,35 +216,54 @@ export function WorkspaceApp() {
         {(Object.keys(navigation) as View[]).map((key) => {
           const { icon: Icon, title } = navigation[key];
           return <button type="button" key={key} className={view === key ? "selected" : ""} aria-current={view === key ? "page" : undefined}
-            title={title}
-            onClick={() => navigate(key)} disabled={busy || !workspace}><Icon size={18} aria-hidden="true" /><span className="nav-label">{title}</span>
-            {key === "inbox" && waiting > 0 && <span className="nav-count" title={`${waiting} need human review`}>{waiting}</span>}
+            title={t(title[0], title[1])}
+            onClick={() => navigate(key)} disabled={busy || !workspace}><Icon size={20} aria-hidden="true" /><span className="nav-label">{t(title[0], title[1])}</span>
+            {key === "inbox" && conversations.length > 0 && <span className="nav-count">{conversations.length}</span>}
           </button>;
         })}
       </nav>
-      <a className="sidebar-link" href="https://github.com/oliverzxr/context-ai" target="_blank" rel="noreferrer" aria-label="Project guide on GitHub">
-        <CircleHelp size={17} aria-hidden="true" /> <span>Project guide</span> <ArrowUpRight size={14} aria-hidden="true" />
-      </a>
+      <div className="sidebar-footer">
+        {mode && <div className="sidebar-queue">
+          <Zap size={19} aria-hidden="true" /><div>
+            <strong>{demo ? t("Demo workspace", "Workspace demonstrativo") : t("Support queue", "Fila de atendimento")}</strong>
+            <p>{t(`${waiting} awaiting human · ${resolved} resolved`, `${waiting} na fila humana · ${resolved} resolvidas`)}</p>
+            <span className="queue-meter" aria-hidden="true"><i style={{ width: `${conversations.length ? resolved / conversations.length * 100 : 0}%` }} /></span>
+          </div>
+        </div>}
+        <a className="sidebar-link" href="https://github.com/oliverzxr/context-ai" target="_blank" rel="noreferrer" aria-label={t("Project guide on GitHub", "Guia do projeto no GitHub")}>
+          <CircleHelp size={17} aria-hidden="true" /> <span>{t("Project guide", "Guia do projeto")}</span> <ArrowUpRight size={14} aria-hidden="true" />
+        </a>
+      </div>
     </aside>
     <div className="app-main">
       <header className="topbar">
-        <div className="breadcrumbs"><span>{demo ? "Fieldwork Supply" : "Workspace"}</span><ChevronRight size={13} aria-hidden="true" /><strong>{viewInfo.title}</strong></div>
-        {mode && <span className={`mode-tag ${demo ? "demo" : "live"}`} title={demo ? "Example data and local extractive replies" : "Provider-backed generation"}>
-          <span aria-hidden="true" />{demo ? "Demo mode" : mode === "gemini" ? "Gemini API" : "AI Gateway"}</span>}
+        <label className="workspace-search"><Search size={19} aria-hidden="true" />
+          <input ref={searchInput} type="search" value={search} aria-label={t("Search conversations", "Buscar conversas")}
+            placeholder={t("Search the workspace…", "Buscar no workspace…")} onChange={(event) => {
+              setSearch(event.target.value);
+              if (view !== "inbox") navigate("inbox", false);
+            }} />
+          <kbd aria-hidden="true">Ctrl K</kbd>
+        </label>
+        {mode && <span className={`mode-tag ${demo ? "demo" : "live"}`} title={demo ? t("Fictional data and local replies", "Dados fictícios e respostas locais") : t("Provider-backed generation", "Geração com provedor de IA")}>
+          <Zap size={16} aria-hidden="true" />{demo ? t("Demo mode", "Modo demonstração") : mode === "gemini" ? "Gemini" : "AI Gateway"}</span>}
       </header>
       <main className="main-content" id="main" tabIndex={-1}>
-        <div className="page-heading"><h1 id="page-title" tabIndex={-1}>{viewInfo.heading}</h1><p>{viewInfo.description}</p></div>
+        <div className="page-heading"><h1 id="page-title" tabIndex={-1}>{t(viewInfo.heading[0], viewInfo.heading[1])}</h1>
+          <p>{t(viewInfo.description[0], viewInfo.description[1])}</p></div>
         {error && <Notice type="error" text={error} dismiss={() => setError("")} />}
         {notice && <Notice type="success" text={notice} dismiss={() => setNotice("")} />}
         {!workspace ? <BootstrapState loading={booting} retry={() => void retry()} /> : <>
-          {view === "inbox" && <Inbox conversations={workspace.conversations} thread={workspace.thread} settings={workspace.settings} demo={demo}
+          {view === "inbox" && <Inbox conversations={workspace.conversations} thread={workspace.thread} settings={workspace.settings} demo={demo} search={search}
             busy={busy} pending={pending} select={select} create={create} send={send} status={updateStatus} openLibrary={() => navigate("knowledge")} />}
           {view === "knowledge" && <Library documents={workspace.documents} upload={upload} remove={remove} busy={busy} />}
           {view === "insights" && <Dashboard metrics={metrics} loading={metricsLoading} retry={() => void refreshMetrics()} />}
           {view === "agent" && <AgentSettings key={JSON.stringify(workspace.settings)} initial={workspace.settings} demo={demo} busy={busy} save={save} />}
+          {view === "preferences" && <div className="preferences-layout"><ThemePicker /></div>}
         </>}
-        <footer className="app-footer">{demo ? "Demo workspace with fictional customers and example documents." :
-          mode ? "Workspace access is tied to this browser session." : "ContextAI"}</footer>
+        {view !== "inbox" && <footer className="app-footer">{demo ?
+          t("Demo workspace with fictional customers and example documents.", "Workspace demonstrativo com clientes fictícios e documentos de exemplo.") :
+          mode ? t("Workspace access is tied to this browser session.", "O acesso ao workspace está vinculado à sessão do navegador.") : "ContextAI"}</footer>}
       </main>
     </div>
   </div>;

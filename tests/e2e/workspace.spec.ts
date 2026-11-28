@@ -1,7 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import type { Workspace } from "../../src/lib/contracts";
+import type { Metrics, Workspace } from "../../src/lib/contracts";
 import { textPdf } from "../fixtures/text-pdf";
 
 async function ready(page: Page) {
@@ -58,7 +58,7 @@ test("indexes PDF, text and Markdown and finds the imported PDF page", async ({ 
   await page.getByRole("button", { name: "New conversation", exact: true }).click();
   await message(page, "Message as visitor", "How do I wash the alpine sleeping bag?");
   await expect(page.getByRole("button", { name: "Source 1, Alpine care.pdf" })).toBeVisible();
-  await expect(page.getByText("Page 1", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Conversation transcript" }).getByText("Page 1", { exact: true })).toBeVisible();
   await expect(page.getByRole("figure")).toContainText("mild detergent");
   await page.getByRole("button", { name: "Knowledge", exact: true }).click();
   await page.getByRole("button", { name: "Remove Lamp.txt" }).click();
@@ -68,6 +68,7 @@ test("indexes PDF, text and Markdown and finds the imported PDF page", async ({ 
 
 test("hands off unsupported questions, accepts a human reply, and updates metrics", async ({ page }) => {
   await ready(page);
+  const before: Metrics = await (await page.request.get("/api/metrics")).json();
   await page.getByRole("button", { name: "New conversation", exact: true }).click();
   await message(page, "Message as visitor", "What is the capital of Iceland?");
   await expect(page.getByText("Knowledge gap", { exact: true })).toBeVisible();
@@ -78,8 +79,9 @@ test("hands off unsupported questions, accepts a human reply, and updates metric
   await page.getByRole("button", { name: "Mark resolved" }).click();
   await expect(page.getByText(/Conversation resolved. Reopen/)).toBeVisible();
   await page.getByRole("button", { name: "Insights", exact: true }).click();
-  await expect(page.getByText("75%", { exact: true })).toBeVisible();
-  await expect(page.getByText("3 of 4 agent replies cited evidence")).toBeVisible();
+  const replies = before.grounded + before.insufficient + 1;
+  await expect(page.getByText(`${Math.round(before.grounded / replies * 100)}%`, { exact: true })).toBeVisible();
+  await expect(page.getByText(`${before.grounded} of ${replies} agent replies cited evidence`)).toBeVisible();
   await capture(page, "insights");
 });
 
@@ -92,7 +94,7 @@ test("persists settings and keeps a knowledge gap open when auto handoff is disa
   await page.getByRole("button", { name: "Save settings" }).click();
   await expect(page.getByText("Agent settings saved.")).toBeVisible();
   await page.reload();
-  await expect(page.getByText("Juniper", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Conversation transcript" }).getByText("Juniper", { exact: true }).first()).toBeVisible();
   await page.getByRole("button", { name: "New conversation", exact: true }).click();
   await message(page, "Message as visitor", "Who invented the telescope?");
   await expect(page.getByText(/You can ask a different question/)).toBeVisible();
@@ -131,7 +133,7 @@ test("opens the inbox and evidence on mobile without horizontal overflow", async
   await page.getByRole("button", { name: "Back to conversation", exact: true }).click();
   await expect(page.getByRole("button", { name: "Source 1, Returns & exchanges.md" })).toBeFocused();
   await page.getByRole("button", { name: "Back to conversations" }).click();
-  await expect(page.getByRole("textbox", { name: "Search conversations" })).toBeVisible();
+  await expect(page.getByRole("searchbox", { name: "Search conversations" })).toBeVisible();
   await page.getByRole("button", { name: /Jamie Park/ }).click();
   await expect(page.getByRole("heading", { name: "Jamie Park", exact: true })).toBeFocused();
 });
