@@ -8,10 +8,12 @@ import { Brand, shortDate, StatusTag } from "./ui";
 import { ThemePicker } from "./theme";
 
 const formats = {
-  pdf: { label: "PDF", icon: BookOpen },
-  md: { label: "MD", icon: FileCode2 },
-  txt: { label: "TXT", icon: FileText },
-};
+  md: { label: "MD", name: "Markdown", icon: FileCode2 },
+  pdf: { label: "PDF", name: "PDF", icon: BookOpen },
+  txt: { label: "TXT", name: "Plain text", icon: FileText },
+} satisfies Record<DocumentRecord["format"], { label: string; name: string; icon: typeof FileText }>;
+
+const sourceFormats = ["md", "pdf", "txt"] as const;
 
 function documentSize(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
@@ -56,9 +58,25 @@ export function Library({ documents, upload, remove, busy }: {
 
   return <div className="library-layout">
     <section className="library-register" aria-labelledby="library-title">
+      <div className="source-overview">
+        <div className="source-overview-header">
+          <h2>Sources by format</h2>
+          <span>{passages} indexed {passages === 1 ? "passage" : "passages"}</span>
+        </div>
+        <ul className="source-shelf">
+          {sourceFormats.map((format) => {
+            const { icon: Icon, label, name } = formats[format];
+            const count = documents.filter((document) => document.format === format).length;
+            return <li key={format} data-format={format}>
+              <div className="source-file-stack" aria-hidden="true"><span /><span /><span><Icon size={22} /><b>{label}</b></span></div>
+              <strong>{name}</strong><small>{count} {count === 1 ? "document" : "documents"}</small>
+            </li>;
+          })}
+        </ul>
+      </div>
       <div className="library-toolbar">
         <div><h2 id="library-title">Document library</h2>
-          <p>{documents.length} {documents.length === 1 ? "document" : "documents"} <span aria-hidden="true">·</span> {passages} indexed {passages === 1 ? "passage" : "passages"}</p></div>
+          <p>{documents.length} {documents.length === 1 ? "document" : "documents"}</p></div>
         <label className="search-field"><Search size={16} aria-hidden="true" />
           <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} aria-label="Search documents" placeholder="Search documents" />
         </label>
@@ -107,7 +125,7 @@ export function Library({ documents, upload, remove, busy }: {
           if (!dragDepth.current) setDragging(false);
         }}
         onDrop={drop}>
-        <div className="import-format-stack" aria-hidden="true"><BookOpen size={20} /><FileText size={22} /><FileCode2 size={20} /></div>
+        <span className="import-symbol" aria-hidden="true"><Upload size={24} /></span>
         <strong>{indexing ? "Indexing document…" : "Drop a file here"}</strong>
         <p>{indexing || "PDF, TXT or Markdown · up to 2 MB"}</p>
         <input ref={input} className="sr-only" tabIndex={-1} aria-label="Choose a knowledge document" type="file"
@@ -197,6 +215,10 @@ function ActivityChart({ activity }: { activity: Metrics["activity"] }) {
   const total = activity.reduce((sum, { count }) => sum + count, 0);
   const axis = Array.from(new Set([max, Math.floor(max * 2 / 3), Math.floor(max / 3), 0]));
   const format = new Intl.DateTimeFormat("en", { month: "short", day: "numeric", timeZone: "UTC" });
+  const points = activity.map(({ count }, index) => ({ x: (index + .5) / activity.length * 100, y: 100 - count / max * 100 }));
+  const coordinates = points.map(({ x, y }) => `${x}% ${y}%`);
+  const area = [`${points[0]?.x ?? 0}% 100%`, ...coordinates, `${points.at(-1)?.x ?? 100}% 100%`].join(", ");
+  const trace = [...coordinates, ...points.toReversed().map(({ x, y }) => `${x}% ${y + 1.15}%`)].join(", ");
   return <section className="activity" aria-labelledby="activity-heading">
     <div className="activity-heading">
       <div><h3 id="activity-heading">Message volume</h3><p>Daily messages in UTC</p></div>
@@ -209,12 +231,14 @@ function ActivityChart({ activity }: { activity: Metrics["activity"] }) {
     <div className="activity-plot">
       <div className="activity-axis" aria-hidden="true">{axis.map((tick) =>
         <span key={tick} style={{ bottom: `${tick / max * 100}%` }}><b>{tick}</b></span>)}</div>
+      {points.length > 1 && <div className="activity-profile" aria-hidden="true"
+        style={{ "--activity-area": `polygon(${area})`, "--activity-trace": `polygon(${trace})` } as CSSProperties} />}
       <ul className="activity-chart" aria-label="Daily message counts">
         {activity.map(({ day, count }) => {
           const label = format.format(new Date(day));
           return <li key={day}><button type="button" aria-label={`${label}, ${count} ${count === 1 ? "message" : "messages"}`}
             aria-pressed={selected?.day === day} onClick={() => setSelectedDay(day)}>
-            <span className="bar-track"><span className={`bar ${count === 0 ? "zero" : ""}`} style={{ height: `${count / max * 100}%` }} /></span>
+            <span className="point-track"><span className="activity-point" style={{ bottom: `${count / max * 100}%` }} /></span>
             <time dateTime={day}>{label}</time>
           </button></li>;
         })}
@@ -242,7 +266,6 @@ export function Dashboard({ metrics, loading, retry }: { metrics: Metrics | null
     { label: "Conversations", count: metrics.total, sub: "Across all statuses" },
     { label: "Waiting for a human", count: metrics.waiting, sub: "In the support queue" },
     { label: "Resolved", count: metrics.resolved, sub: "Closed conversations" },
-    { label: "Grounded replies", count: rate === null ? "—" : `${rate}%`, sub: `${metrics.grounded} of ${responses} agent replies cited evidence` },
   ];
   return <section className="dashboard">
     <div className="dashboard-header"><h2>Support activity</h2>
@@ -250,12 +273,22 @@ export function Dashboard({ metrics, loading, retry }: { metrics: Metrics | null
         <RefreshCw size={15} className={loading ? "spin" : ""} aria-hidden="true" /> {loading ? "Refreshing…" : "Refresh"}
       </button>
     </div>
-    <div className="metric-strip">
-      {figures.map(({ label, count, sub }) => <section className="metric" key={label}>
-        <h3>{label}</h3><strong>{count}</strong><p>{sub}</p>
-      </section>)}
+    <div className="insight-grid"><div className="activity-main">
+      <div className="metric-strip">
+        {figures.map(({ label, count, sub }) => <section className="metric" key={label}>
+          <h3>{label}</h3><strong>{count}</strong><p>{sub}</p>
+        </section>)}
+      </div>
+      <ActivityChart activity={metrics.activity} />
+      <section className="grounding-summary" aria-label="Grounded replies">
+        <span className="grounding-icon"><BookOpen size={18} aria-hidden="true" /></span>
+        <div><h3>Grounded replies</h3><p>{metrics.grounded} of {responses} agent replies cited evidence</p></div>
+        <div className="grounding-value">
+          <strong>{rate === null ? "—" : `${rate}%`}</strong>
+          <span aria-hidden="true"><i style={{ width: `${rate ?? 0}%` }} /></span>
+        </div>
+      </section>
     </div>
-    <div className="insight-grid"><ActivityChart activity={metrics.activity} />
       <section className="queue-overview" aria-label="Queue breakdown">
         <div className="activity-heading"><div><h3>Queue breakdown</h3><p>Current conversation status</p></div></div>
         <div className="queue-ring" style={{ "--queue-distribution": ring } as CSSProperties} aria-hidden="true"><div><strong>{metrics.total}</strong><span>Total</span></div></div>
