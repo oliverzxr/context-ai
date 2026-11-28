@@ -293,16 +293,19 @@ export function Dashboard({ metrics, loading, retry }: { metrics: Metrics | null
   </section>;
   const responses = metrics.grounded + metrics.insufficient;
   const rate = responses ? Math.round(metrics.grounded / responses * 100) : null;
-  const open = metrics.total - metrics.waiting - metrics.resolved;
+  const open = metrics.total - metrics.waiting - metrics.handling - metrics.resolved;
   const queue = [
-    { state: "open", count: open }, { state: "waiting", count: metrics.waiting }, { state: "resolved", count: metrics.resolved },
+    { state: "open", count: open }, { state: "waiting", count: metrics.waiting },
+    { state: "handling", count: metrics.handling }, { state: "resolved", count: metrics.resolved },
   ] as const;
   const openShare = metrics.total ? open / metrics.total * 100 : 0;
   const waitingEnd = metrics.total ? (open + metrics.waiting) / metrics.total * 100 : 0;
-  const ring = metrics.total ? `conic-gradient(var(--chart) 0 ${openShare}%, var(--waiting) ${openShare}% ${waitingEnd}%, var(--success) ${waitingEnd}% 100%)` : "var(--divider)";
+  const handlingEnd = metrics.total ? (open + metrics.waiting + metrics.handling) / metrics.total * 100 : 0;
+  const ring = metrics.total ? `conic-gradient(var(--accent) 0 ${openShare}%, var(--waiting) ${openShare}% ${waitingEnd}%, var(--handling) ${waitingEnd}% ${handlingEnd}%, var(--success) ${handlingEnd}% 100%)` : "var(--divider)";
   const figures = [
     { label: t("Conversations", "Conversas"), count: metrics.total, sub: t("Across all statuses", "Todos os estados") },
-    { label: t("Waiting for a human", "Aguardando humano"), count: metrics.waiting, sub: t("In the support queue", "Na fila de atendimento") },
+    { label: t("Human support", "Atendimento humano"), count: metrics.waiting + metrics.handling,
+      sub: t(`${metrics.waiting} waiting · ${metrics.handling} in progress`, `${metrics.waiting} aguardando · ${metrics.handling} em atendimento`) },
     { label: t("Resolved", "Resolvidas"), count: metrics.resolved, sub: t("Closed conversations", "Conversas encerradas") },
   ];
   return <section className="dashboard">

@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import type { StreamEvent, Workspace } from "@/lib/contracts";
+import { supportStatuses, type StreamEvent, type Workspace } from "@/lib/contracts";
 import { answer } from "./answer";
 import { config, LIMITS } from "./config";
 import { database, type Database } from "./db";
@@ -15,7 +15,7 @@ const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
 const sessionId = (token: string) => createHash("sha256").update(token).digest("hex");
 const string = (max: number) => z.string().trim().min(1).max(max);
 const messageSchema = z.object({ content: string(LIMITS.messageLength) }).strict();
-const statusSchema = z.object({ status: z.enum(["open", "waiting", "resolved"]) }).strict();
+const statusSchema = z.object({ status: z.enum(supportStatuses) }).strict();
 const settingsSchema = z.object({ name: string(32), instructions: string(LIMITS.instructions), autoHandoff: z.boolean() }).strict();
 const json = (data: unknown, status = 200) => NextResponse.json(data, { status, headers: { "Cache-Control": "no-store" } });
 const loopbackHost = /^(localhost|127\.0\.0\.1|\[::1\])(?::(\d{1,5}))?$/i;

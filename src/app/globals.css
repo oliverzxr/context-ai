@@ -760,3 +760,16 @@ svg { flex: none; }
   .dashboard > .metric-strip { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .data-tools { width: 100%; }
 }
+
+:root { --handling: #c6aff2; --handling-surface: #2b233b; }
+:root[data-theme="light"] { --handling: #654491; --handling-surface: #f0e9fb; }
+.status-tag.handling, .human-label { color: var(--handling); background: var(--handling-surface); border-color: color-mix(in srgb,var(--handling) 32%,var(--handling-surface)); }
+.thread-status-menu summary :is(.status-tag.handling,.status-tag.handling svg) { color: var(--handling); }
+.operator-avatar { color: var(--handling); background: var(--handling-surface); }
+.message.operator .bubble { border-left: 2px solid var(--handling); }
+.human-queue-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px; max-width: 670px; margin: 0 auto 7px; color: var(--waiting); font-size: 12px; }
+.conversation-events { padding-block: 12px; border-top: 1px solid var(--line); }
+.conversation-events summary { cursor: pointer; font-weight: 630; }
+.conversation-events ol { margin: 8px 0 0; list-style: none; }
+.conversation-events li { display: flex; justify-content: space-between; gap: 7px; padding: 5px 0; color: var(--muted); font-size: 12px; }
+.conversation-events time { flex: none; }

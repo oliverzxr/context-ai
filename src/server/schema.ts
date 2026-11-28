@@ -16,12 +16,36 @@ CREATE TABLE IF NOT EXISTS contextai.conversations (
   id uuid NOT NULL DEFAULT gen_random_uuid(),
   title text NOT NULL,
   visitor text NOT NULL DEFAULT 'Demo visitor',
-  status text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'waiting', 'resolved')),
+  status text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'waiting', 'handling', 'resolved')),
   preview text NOT NULL DEFAULT '',
   updated_at timestamptz NOT NULL DEFAULT now(),
   lease_id uuid,
   lease_until timestamptz,
   PRIMARY KEY (workspace, id)
+);
+
+DO $migration$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conrelid = 'contextai.conversations'::regclass
+      AND conname = 'conversations_status_check' AND pg_get_constraintdef(oid) NOT LIKE '%handling%'
+  ) THEN
+    ALTER TABLE contextai.conversations DROP CONSTRAINT conversations_status_check;
+    ALTER TABLE contextai.conversations ADD CONSTRAINT conversations_status_check
+      CHECK (status IN ('open', 'waiting', 'handling', 'resolved'));
+  END IF;
+END;
+$migration$;
+
+CREATE TABLE IF NOT EXISTS contextai.conversation_events (
+  workspace text NOT NULL,
+  conversation uuid NOT NULL,
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  position bigint GENERATED ALWAYS AS IDENTITY,
+  type text NOT NULL CHECK (type IN ('created', 'handoff_automatic', 'handoff_manual', 'claimed', 'returned', 'resolved', 'reopened')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (workspace, id),
+  FOREIGN KEY (workspace, conversation) REFERENCES contextai.conversations(workspace, id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS contextai.messages (
@@ -73,12 +97,14 @@ CREATE TABLE IF NOT EXISTS contextai.rate_limits (
 
 CREATE INDEX IF NOT EXISTS contextai_inbox ON contextai.conversations (workspace, updated_at DESC);
 CREATE INDEX IF NOT EXISTS contextai_thread ON contextai.messages (workspace, conversation, position);
+CREATE INDEX IF NOT EXISTS contextai_event_thread ON contextai.conversation_events (workspace, conversation, position);
 CREATE INDEX IF NOT EXISTS contextai_retrieval ON contextai.chunks (workspace, embedding_model);
 CREATE INDEX IF NOT EXISTS contextai_document_chunks ON contextai.chunks (workspace, document);
 CREATE INDEX IF NOT EXISTS contextai_usage_window ON contextai.rate_limits (window_start);
 ALTER TABLE contextai.workspaces ENABLE ROW LEVEL SECURITY;
 ALTER TABLE contextai.conversations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE contextai.messages ENABLE ROW LEVEL SECURITY;
+ALTER TABLE contextai.conversation_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE contextai.documents ENABLE ROW LEVEL SECURITY;
 ALTER TABLE contextai.chunks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE contextai.rate_limits ENABLE ROW LEVEL SECURITY;

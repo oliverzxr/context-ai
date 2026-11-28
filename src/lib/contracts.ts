@@ -1,5 +1,18 @@
 export type Mode = "demo" | "gemini" | "gateway";
-export type Status = "open" | "waiting" | "resolved";
+export const supportStatuses = ["open", "waiting", "handling", "resolved"] as const;
+export type Status = typeof supportStatuses[number];
+export const statusTransitions: Record<Status, readonly Status[]> = {
+  open: ["waiting", "resolved"],
+  waiting: ["handling", "open", "resolved"],
+  handling: ["open", "resolved"],
+  resolved: ["open"],
+};
+export type EventType = "created" | "handoff_automatic" | "handoff_manual" | "claimed" | "returned" | "resolved" | "reopened";
+export interface ConversationEvent {
+  id: string;
+  type: EventType;
+  createdAt: string;
+}
 export type Role = "visitor" | "agent" | "operator";
 export type Outcome = "grounded" | "insufficient";
 
@@ -30,6 +43,7 @@ export interface Conversation {
 
 export interface Thread extends Conversation {
   messages: Message[];
+  events: ConversationEvent[];
 }
 
 export interface DocumentRecord {
@@ -56,6 +70,7 @@ export interface Settings {
 export interface Metrics {
   total: number;
   waiting: number;
+  handling: number;
   resolved: number;
   grounded: number;
   insufficient: number;

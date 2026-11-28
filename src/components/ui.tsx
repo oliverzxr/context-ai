@@ -1,10 +1,11 @@
-import { CircleCheck, CircleDot, Clock3, TriangleAlert, X } from "lucide-react";
+import { CircleCheck, CircleDot, Clock3, Headphones, TriangleAlert, X } from "lucide-react";
 import type { Status } from "@/lib/contracts";
 import { useLanguage } from "./language";
 
 export const statuses = {
   open: { label: "Open", pt: "Aberta", icon: CircleDot },
   waiting: { label: "Needs human", pt: "Aguardando humano", icon: Clock3 },
+  handling: { label: "In human support", pt: "Em atendimento humano", icon: Headphones },
   resolved: { label: "Resolved", pt: "Resolvida", icon: CircleCheck },
 };
 

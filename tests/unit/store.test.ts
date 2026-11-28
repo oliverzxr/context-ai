@@ -25,6 +25,7 @@ describe("workspace persistence", () => {
     const vectors = document.passages.map(({ content }) => demoEmbedding(content));
     const imported = await store.importDocument(db, first, document, vectors);
     expect(imported.chunks).toBe(1);
+    await expect(store.indexedDocument(db.query, second, imported.id)).rejects.toMatchObject({ status: 404 });
     await expect(store.importDocument(db, first, document, vectors)).rejects.toMatchObject({ code: "duplicate_file" });
     expect(await retrieve(db.query, first, "What batteries does the alpine lantern use?")).toEqual(
       expect.arrayContaining([expect.objectContaining({ name: "Lantern.txt" })]));
@@ -35,6 +36,7 @@ describe("workspace persistence", () => {
   it("reserves one active turn and persists both messages and the human reply", async () => {
     const before = await store.metrics(db.query, first);
     const conversation = await store.createConversation(db, first);
+    await expect(store.setStatus(db, first, conversation.id, "handling")).rejects.toMatchObject({ code: "invalid_transition" });
     const lease = randomUUID();
     await store.reserveTurn(db, first, conversation.id, lease);
     await expect(store.reserveTurn(db, first, conversation.id, randomUUID())).rejects.toMatchObject({ status: 409 });
@@ -43,6 +45,8 @@ describe("workspace persistence", () => {
       { content: "I need a human to help.", outcome: "insufficient", citations: [] });
     const final = await store.operatorReply(db, first, conversation.id, "I’ll look into this.");
     expect(final.messages.map(({ role }) => role)).toEqual(["visitor", "agent", "operator"]);
+    expect(final.status).toBe("handling");
+    expect(final.events.map(({ type }) => type)).toEqual(["created", "handoff_automatic", "claimed"]);
     await store.setStatus(db, first, conversation.id, "resolved");
     await expect(store.reserveTurn(db, first, conversation.id, randomUUID())).rejects.toMatchObject({ code: "conversation_resolved" });
     expect(await store.metrics(db.query, first)).toMatchObject({

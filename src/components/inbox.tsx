@@ -3,16 +3,25 @@ import {
   ArrowDownLeft, ArrowLeft, ArrowUpRight, CalendarClock, ChevronDown, ChevronLeft, ChevronRight, CircleCheck,
   FileText, Headphones, Inbox as InboxIcon, MessageSquare, PanelRight, Plus, Send, Sparkles, UserRound, X,
 } from "lucide-react";
-import type { Citation, Conversation, Message, Settings, Status, Thread } from "@/lib/contracts";
+import { statusTransitions, type Citation, type Conversation, type EventType, type Message, type Settings, type Status, type Thread } from "@/lib/contracts";
 import { useLanguage } from "./language";
 import { initials, shortDate, statuses, StatusTag, time } from "./ui";
 import { usePreferences } from "./preferences";
 
-type Filter = "all" | Status;
+type Filter = "all" | Exclude<Status, "handling">;
 const filters = [
   ["all", "All", "Todas"], ["open", "Open", "Abertas"], ["waiting", "Human", "Humanas"], ["resolved", "Resolved", "Resolvidas"],
 ] as const satisfies readonly [Filter, string, string][];
 const pageSize = 6;
+const eventLabels: Record<EventType, [string, string]> = {
+  created: ["Conversation created", "Conversa criada"],
+  handoff_automatic: ["Automatically sent to the human queue", "Encaminhada automaticamente à fila humana"],
+  handoff_manual: ["Sent to the human queue", "Encaminhada à fila humana"],
+  claimed: ["Operator took the conversation", "Atendente assumiu a conversa"],
+  returned: ["Returned to the AI agent", "Devolvida ao agente de IA"],
+  resolved: ["Conversation resolved", "Conversa resolvida"],
+  reopened: ["Conversation reopened", "Conversa reaberta"],
+};
 const drawerQuery = "(max-width: 1240px)";
 function watchDrawer(update: () => void) {
   const media = window.matchMedia(drawerQuery);
@@ -55,9 +64,10 @@ function ConversationList({ conversations, thread, busy, search, select, create 
   const matchingSearch = conversations.filter((item) =>
     searchable(`${item.title} ${item.visitor} ${item.preview}`, locale).includes(query));
   const counts: Record<Filter, number> = { all: matchingSearch.length, open: 0, waiting: 0, resolved: 0 };
-  matchingSearch.forEach(({ status }) => counts[status]++);
+  matchingSearch.forEach(({ status }) => counts[status === "handling" ? "waiting" : status]++);
   const sorted = sort === "oldest" ? matchingSearch.toReversed() : matchingSearch;
-  const matches = sorted.filter((item) => filter === "all" || item.status === filter);
+  const matches = sorted.filter((item) => filter === "all" || item.status === filter ||
+    (filter === "waiting" && item.status === "handling"));
   const lastPage = Math.max(0, Math.ceil(matches.length / pageSize) - 1);
   const page = pagination.query === query ? Math.min(pagination.index, lastPage) : 0;
   const start = page * pageSize;
@@ -146,13 +156,14 @@ function TranscriptMessage({ message, visitor, agent, active, pick, compact, han
       aria-label={t(`Go to citation ${index + 1}`, `Ir para a citação ${index + 1}`)}
       onClick={(event) => pick({ messageId: message.id, index }, event.currentTarget)}>{part}</button>;
   });
-  return <article className={`message ${isVisitor ? "visitor" : "reply"}`} id={`message-${message.id}`}>
+  return <article className={`message ${isVisitor ? "visitor" : isAgent ? "reply" : "operator"}`} id={`message-${message.id}`}>
     {isVisitor ? <VisitorAvatar name={visitor} className="speaker-avatar" /> : isAgent ? <AgentAvatar /> :
       <span className="speaker-avatar operator-avatar"><Headphones size={17} aria-hidden="true" /></span>}
     <div className="message-inner">
       <div className="message-meta">
         <strong>{isVisitor ? visitor : isAgent ? agent : t("Human operator", "Atendente humano")}</strong>
         {isAgent && <span className="agent-label">{t("AI agent", "Agente IA")}</span>}
+        {!isVisitor && !isAgent && <span className="agent-label human-label">{t("Human", "Humano")}</span>}
         {message.createdAt && <time dateTime={message.createdAt}>{time(message.createdAt, locale)}</time>}
       </div>
       <div className="bubble">{content}</div>
@@ -226,23 +237,29 @@ function EvidencePanel({ thread, message, index, pick, update, openLibrary, busy
       <h3>{t("Conversation actions", "Ações do atendimento")}</h3>
       <div className="status-actions">
         {thread.status === "open" && <button className="button secondary" type="button" onClick={() => update("waiting")} disabled={busy}><Headphones size={16} aria-hidden="true" /> {t("Send to human", "Encaminhar para humano")}</button>}
+        {thread.status === "waiting" && <button className="button primary" type="button" onClick={() => update("handling")} disabled={busy}><Headphones size={16} aria-hidden="true" /> {t("Take conversation", "Assumir conversa")}</button>}
         {thread.status !== "resolved" && <button className="button secondary" type="button" onClick={() => update("resolved")} disabled={busy}><CircleCheck size={16} aria-hidden="true" /> {t("Mark resolved", "Marcar como resolvida")}</button>}
         {thread.status !== "open" && <button className="button secondary" type="button" onClick={() => update("open")} disabled={busy}><ArrowDownLeft size={16} aria-hidden="true" /> {thread.status === "resolved" ? t("Reopen conversation", "Reabrir conversa") : t("Return to agent", "Devolver ao agente")}</button>}
       </div>
       <button type="button" className="library-link" onClick={openLibrary}>{t("Open Data", "Abrir Dados")} <ArrowUpRight size={14} aria-hidden="true" /></button>
     </div>
+    {!!thread.events.length && <details className="conversation-events">
+      <summary>{t("Activity history", "Histórico de atividade")} <span className="count">{thread.events.length}</span></summary>
+      <ol>{thread.events.map((event) => <li key={event.id}><span>{t(...eventLabels[event.type])}</span>
+        <time dateTime={event.createdAt}>{shortDate(event.createdAt, locale)}</time></li>)}</ol>
+    </details>}
   </>;
   return drawer ? <dialog ref={dialog} className="evidence-panel context-drawer" aria-labelledby="evidence-title" id="conversation-evidence"
     onCancel={(event) => { event.preventDefault(); back(); }}>{content}</dialog> :
     <aside className="evidence-panel" aria-label={t("Conversation evidence", "Evidências da conversa")} id="conversation-evidence">{content}</aside>;
 }
 
-function Composer({ thread, busy, send }: Pick<InboxProps, "busy" | "send"> & { thread: Thread }) {
+function Composer({ thread, busy, send, status }: Pick<InboxProps, "busy" | "send" | "status"> & { thread: Thread }) {
   const { t } = useLanguage();
   const { enterSends } = usePreferences();
   const [draft, setDraft] = useState("");
   const [role, setRole] = useState<"auto" | "operator" | "visitor">("auto");
-  const operator = thread.status === "waiting" && role !== "visitor";
+  const operator = thread.status === "handling" && role !== "visitor";
   const label = operator ? t("Reply as operator", "Responder como atendente") : t("Message as visitor", "Mensagem como visitante");
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -253,7 +270,10 @@ function Composer({ thread, busy, send }: Pick<InboxProps, "busy" | "send"> & { 
   }
   if (thread.status === "resolved") return <div className="resolved-note"><CircleCheck size={18} aria-hidden="true" /> {t("Conversation resolved. Reopen it to send a reply.", "Conversa resolvida. Reabra para enviar uma resposta.")}</div>;
   return <form className="composer" onSubmit={submit} aria-busy={busy}>
-    {thread.status === "waiting" && <div className="role-controls" role="group" aria-label={t("Reply role", "Perfil de resposta")}>
+    {thread.status === "waiting" && <div className="human-queue-banner"><span>{t("Waiting for an operator", "Aguardando um atendente")}</span>
+      <button type="button" className="button secondary" onClick={() => status("handling")} disabled={busy}>{t("Take conversation", "Assumir conversa")}</button>
+    </div>}
+    {thread.status === "handling" && <div className="role-controls" role="group" aria-label={t("Reply role", "Perfil de resposta")}>
       <button type="button" aria-pressed={operator} className={operator ? "selected" : ""} onClick={() => setRole("operator")}>{t("Operator", "Atendente")}</button>
       <button type="button" aria-pressed={!operator} className={!operator ? "selected" : ""} onClick={() => setRole("visitor")}>{t("Visitor", "Visitante")}</button>
     </div>}
@@ -348,7 +368,7 @@ InboxProps & { thread: Thread; back: () => void; contextOpen: boolean; setContex
         </div>
         <details className="thread-status-menu" ref={statusMenu}>
           <summary><StatusTag value={thread.status} /><ChevronDown size={14} aria-hidden="true" /></summary>
-          <div>{(Object.keys(statuses) as Status[]).filter((value) => value !== thread.status).map((value) => <button type="button" key={value} disabled={busy}
+          <div>{statusTransitions[thread.status].map((value) => <button type="button" key={value} disabled={busy}
             onClick={() => { statusMenu.current?.removeAttribute("open"); status(value); }}>{t(statuses[value].label, statuses[value].pt)}</button>)}</div>
         </details>
         <button type="button" className="icon-button context-toggle" aria-expanded={contextOpen}
@@ -381,7 +401,7 @@ InboxProps & { thread: Thread; back: () => void; contextOpen: boolean; setContex
           <div role="status" className="thread-working"><AgentAvatar />{pending.draft ? t("Streaming reply…", "Enviando resposta…") : t("Sending message…", "Enviando mensagem…")}</div>
         </>}
       </div></div>
-      <Composer thread={thread} busy={busy} send={send} />
+      <Composer thread={thread} busy={busy} send={send} status={status} />
     </section>
     {contextOpen && <EvidencePanel thread={thread} message={selectedMessage} index={active?.index ?? 0} pick={setSelection}
       update={status} openLibrary={openLibrary} busy={busy} agentName={settings.name} demo={demo} drawer={drawer} back={returnToThread} jumpToReply={jumpToReply} />}

@@ -151,6 +151,7 @@ function WorkspaceContent() {
     void run(async () => {
       recordThread(await api<Thread>(`conversations/${id}/status`, "PATCH", { status }));
       setNotice(status === "waiting" ? t("Conversation added to the human queue.", "Conversa encaminhada para a fila humana.") :
+        status === "handling" ? t("Conversation assigned to human support.", "Conversa assumida pelo atendimento humano.") :
         status === "resolved" ? t("Conversation marked resolved.", "Conversa marcada como resolvida.") :
           t("Conversation returned to the agent.", "Conversa devolvida ao agente."));
     });

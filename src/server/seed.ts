@@ -73,7 +73,7 @@ export async function seedDemo(query: Query, workspace: string) {
     { visitor: "Morgan Lee", title: "Link de rastreamento", status: "open", minutesAgo: 3_050, turns: [
       ["Quando recebo o código de rastreamento?", "Enviamos um link por e-mail quando o pedido sai do depósito. [1]", 1],
     ] },
-    { visitor: "Robin Chen", title: "Replacement for a damaged item", status: "waiting", minutesAgo: 3_510, turns: [
+    { visitor: "Robin Chen", title: "Replacement for a damaged item", status: "handling", minutesAgo: 3_510, turns: [
       ["Does a damaged clasp qualify for a replacement?", "We arrange a replacement after confirming the damage. Please include a photo and your order number. [1]", 2],
     ] },
     { visitor: "Casey Lopez", title: "How to prepare a return", status: "resolved", minutesAgo: 4_370, turns: [
@@ -98,6 +98,15 @@ export async function seedDemo(query: Query, workspace: string) {
       INSERT INTO contextai.conversations (workspace, title, visitor, status, preview, updated_at)
       VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
       [workspace, title, visitor, status, turns[0][0], new Date(lastActivity).toISOString()]);
+    const createdAt = new Date(lastActivity - turns.length * 180_000).toISOString();
+    await query(`INSERT INTO contextai.conversation_events (workspace, conversation, type, created_at)
+      VALUES ($1, $2, 'created', $3)`, [workspace, id, createdAt]);
+    if (status === "waiting" || status === "handling") await query(`
+      INSERT INTO contextai.conversation_events (workspace, conversation, type, created_at)
+      VALUES ($1, $2, 'handoff_manual', $3)`, [workspace, id, new Date(lastActivity - 15_000).toISOString()]);
+    if (status === "handling" || status === "resolved") await query(`
+      INSERT INTO contextai.conversation_events (workspace, conversation, type, created_at)
+      VALUES ($1, $2, $3, $4)`, [workspace, id, status === "handling" ? "claimed" : "resolved", new Date(lastActivity).toISOString()]);
     for (const [index, [question, answer, source]] of turns.entries()) {
       const timestamp = lastActivity - (turns.length - index - 1) * 3 * 60_000;
       await query(`
