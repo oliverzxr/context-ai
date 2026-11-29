@@ -109,6 +109,7 @@ test("persists settings and keeps a knowledge gap open when auto handoff is disa
   await page.getByRole("button", { name: "Save settings" }).click();
   await expect(page.getByText("Agent settings saved.")).toBeVisible();
   await page.reload();
+  await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: /^Inbox/ }).click();
   await expect(page.getByRole("region", { name: "Conversation transcript" }).getByText("Juniper", { exact: true }).first()).toBeVisible();
   await page.getByRole("button", { name: "New conversation", exact: true }).click();
   await message(page, "Message as visitor", "Who invented the telescope?");

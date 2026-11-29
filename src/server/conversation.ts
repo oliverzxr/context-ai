@@ -16,6 +16,13 @@ export function isManipulation(text: string) {
     (directOrder.test(formatted) || /<\/?(?:system|developer|assistant)>|\[(?:system|developer)\]/.test(formatted)));
 }
 
+export function manipulationSignal(text: string, blocked = false) {
+  if (blocked) return "security_blocked" as const;
+  if (isManipulation(text) || /(?:^|\n)\s*(?:system|developer|sistema|desenvolvedor)\s*:\s*(?:respond|reply|you are|responda|voce e)\b/i.test(plain(text))) {
+    return "security_suspected" as const;
+  }
+}
+
 type ReplyLocale = "pt-BR" | "en-US";
 const greetingsPt = /^(?:oi+|ola|opa|e ?a[eiy]|salve|bom dia|boa tarde|boa noite|tudo (?:bem|bom))(?: (?:tudo bem|como vai|assistente))?$/;
 const greetingsEn = /^(?:hi+|hey+|hello|yo|good (?:morning|afternoon|evening)|how are you)(?: (?:there|how are you))?$/;
@@ -69,18 +76,19 @@ export function conversationalReply(question: string, settings: Settings, histor
   const greeting = settings.profile?.welcome || (pt ? "Olá! Como posso ajudar?" : "Hello! How can I help?");
   const response = {
     identity: title + (pt ? " Posso responder com base nos documentos e encaminhar você a um atendente." : " I can answer from the knowledge base and connect you with an operator."),
-    greeting: first && settings.profile?.introduce && !settings.profile?.welcome ? `${title} ${greeting}` : greeting,
+    greeting: !first ? (pt ? "Como posso continuar ajudando?" : "How else can I help?") :
+      settings.profile?.introduce && !settings.profile?.welcome ? `${title} ${greeting}` : greeting,
     thanks: pt ? "Por nada! Se precisar de mais alguma coisa, é só perguntar." : "You’re welcome! Let me know if you need anything else.",
     bye: pt ? "Até logo! Estou aqui se precisar de ajuda." : "Goodbye! I’m here if you need help again.",
   }[intent];
   return { content: response, citations: [], outcome: "social" as const };
 }
 
-export function contingency(settings: Settings, locale: ReplyLocale) {
+export function contingency(settings: Settings, locale: ReplyLocale, reason?: string) {
   const pt = locale === "pt-BR";
   const mode = fallbackMode(settings);
-  const lead = settings.profile?.fallbackMessage || (pt ?
-    "A base de conhecimento não tem informações suficientes para responder." : "I don’t have enough information in the knowledge base to answer that.");
+  const lead = reason ?? (settings.profile?.fallbackMessage || (pt ?
+    "Não encontrei essa informação nos materiais disponíveis." : "I couldn’t find that information in the available materials."));
   if (mode === "automatic") return { content: `${lead} ${pt ? "Encaminhei sua conversa para um atendente." : "I’m sending this conversation to a human operator."}`,
     citations: [], outcome: "insufficient" as const, handoff: "automatic" as const };
   if (mode === "offer") return { content: `${lead} ${pt ? "Você quer falar com um atendente?" : "Would you like to talk to a human operator?"}`,

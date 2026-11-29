@@ -1,6 +1,6 @@
 import type { StreamEvent, Thread, Workspace } from "./contracts";
 
-class WorkspaceError extends Error {
+export class WorkspaceError extends Error {
   constructor(readonly code: string, message: string) { super(message); }
 }
 
@@ -14,6 +14,7 @@ const errorsPt: Record<string, string> = {
   conversation_busy: "Já há uma resposta em andamento. Tente novamente em instantes.",
   web_preview_origin: "Use uma origem localhost com o mesmo protocolo para a prévia privada.",
   workspace_ai_busy: "Já há uma operação de IA no workspace. Aguarde a conclusão e tente novamente.",
+  workspace_changed: "O workspace ativo mudou. Recarregue para continuar.",
   conversation_resolved: "Reabra a conversa antes de responder.",
   credential_required: "Conecte o Gemini em configurações do agente.",
   credential_unreadable: "Não foi possível ler a chave salva. Substitua-a nas configurações do agente.",
@@ -37,9 +38,12 @@ export function workspaceError(failure: unknown, locale: string) {
   return failure instanceof Error ? failure.message : "The workspace could not complete that request.";
 }
 
+let privateScope: string | undefined;
 async function request(path: string, init?: RequestInit) {
   const prefix = window.location.pathname === "/app" ? "private/" : "";
-  const response = await fetch(`/api/${prefix}${path}`, { cache: "no-store", ...init });
+  const headers = new Headers(init?.headers);
+  if (prefix && privateScope && path !== "workspace") headers.set("X-ContextAI-Cache-Scope", privateScope);
+  const response = await fetch(`/api/${prefix}${path}`, { cache: "no-store", ...init, headers });
   if (!response.ok) {
     const body = await response.json().catch(() => null) as { error?: { code?: string; message?: string } } | null;
     throw new WorkspaceError(body?.error?.code ?? "", body?.error?.message ?? "The workspace could not complete that request.");
@@ -59,6 +63,10 @@ export async function api<T>(path: string, method = "GET", body?: unknown): Prom
 
 let bootstrap: Promise<Workspace> | undefined;
 export function loadWorkspace() {
+  if (window.location.pathname === "/app") return api<Workspace>("workspace").then((workspace) => {
+    privateScope = workspace.scopeStamp;
+    return workspace;
+  });
   bootstrap ??= api<Workspace>("workspace").finally(() => { bootstrap = undefined; });
   return bootstrap;
 }

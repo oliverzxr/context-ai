@@ -70,10 +70,18 @@ test("uses a workspace-owned Gemini key for live indexing and an isolated cited 
     data: { content: "How long does it take to inspect my Fir camp stove under the repair service?" },
   });
   expect(widget.status()).toBe(200);
+  if (process.env.CONTEXTAI_SERVER_TIMING === "true") {
+    for (const [stage, response] of [["connect", credential], ["upload", imported], ["playground", run], ["widget", widget]] as const) {
+      console.log(`${stage}: ${response.headers()["server-timing"] ?? "unavailable"}`);
+    }
+  }
   const last = (await widget.json()).messages.at(-1);
   expect(last.content).toMatch(/(?:11|eleven) business days/i);
-  expect(last.citations.some(({ name }: { name: string }) => name === source)).toBe(true);
-  expect((await workspace()).conversations).toHaveLength(1);
+  expect(last).not.toHaveProperty("citations");
+  expect(last.content).not.toMatch(/\[\d+\]/);
+  const operator = await workspace();
+  expect(operator.conversations).toHaveLength(1);
+  expect(operator.thread?.messages.at(-1)?.citations.some(({ name }) => name === source)).toBe(true);
   const another = await playwright.request.newContext({ baseURL: "http://localhost:3211" });
   try {
     await register(another);

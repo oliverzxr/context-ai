@@ -6,10 +6,15 @@
   const output = get("status");
   const sendButton = get("send");
   const humanButton = get("human");
+  const retryButton = get("retry");
+  const restartButton = get("restart");
+  const preview = document.documentElement.dataset.privatePreview === "true";
   const channel = location.pathname.split("/").at(-1);
   const prefix = `/api/web/${channel}/`;
   const messages = new Map();
-  let parentOrigin, token, state, timer;
+  let parentOrigin, token, state, timer, pending;
+  let failed = false;
+  let pollingDelay = 3200;
   let visible = false;
   let sending = false;
   let connecting = false;
@@ -32,15 +37,46 @@
     const headers = { "X-ContextAI-Parent": parentOrigin };
     if (token) headers.Authorization = `Bearer ${token}`;
     if (data) headers["Content-Type"] = "application/json";
-    const credentials = document.documentElement.dataset.privatePreview === "true" ? "same-origin" : "omit";
+    const credentials = preview ? "same-origin" : "omit";
     const response = await fetch(prefix + action, { credentials, cache: "no-store", headers,
       method: data ? "POST" : "GET", body: data ? JSON.stringify(data) : undefined });
     if (!response.ok) {
       const failure = new Error("Chat request failed.");
       failure.status = response.status;
+      const body = await response.json().catch(() => ({}));
+      failure.code = body.error?.code;
+      failure.retryAfter = Number(response.headers.get("Retry-After")) || 0;
       throw failure;
     }
-    return response.json();
+    return response.status === 204 ? null : response.json();
+  }
+  function resize() {
+    input.style.height = "auto";
+    input.style.height = Math.min(input.scrollHeight + 2, 108) + "px";
+  }
+
+  function endOfTranscript() {
+    transcript.scrollTop = transcript.scrollHeight;
+  }
+
+  function syncControls() {
+    const closed = state?.status === "resolved" || state?.archived;
+    form.hidden = !state || closed || !token;
+    sendButton.disabled = humanButton.disabled = !!pending || sending;
+    restartButton.hidden = !closed;
+    retryButton.hidden = !pending || !failed || closed;
+    retryButton.textContent = t("Retry message", "Tentar enviar novamente");
+    restartButton.textContent = t("Start a new conversation", "Iniciar novo atendimento");
+  }
+
+  function renderPending() {
+    get("pending-message")?.remove();
+    if (!pending) return;
+    const card = text("article", "", "message pending");
+    card.id = "pending-message";
+    card.dataset.role = "visitor";
+    card.append(text("div", t("You", "Você"), "speaker"), text("p", pending.content));
+    transcript.append(card);
   }
 
   function text(tag, content, className) {
@@ -50,13 +86,15 @@
     return element;
   }
   function render(snapshot) {
+    const returned = (state?.status === "handling" || state?.status === "waiting") && snapshot.status === "open";
     state = snapshot;
     const { profile, status, archived } = state;
     if (profile.locale !== "auto") browserPt = profile.locale === "pt-BR";
     document.documentElement.lang = t("en", "pt-BR");
     document.documentElement.dataset.accent = profile.accent;
     get("agent").textContent = profile.name;
-    get("company").textContent = [profile.company, t("Fictional demo", "Demonstração fictícia")].filter(Boolean).join(" · ");
+    get("company").textContent = preview ? (profile.company || "") :
+      [profile.company, t("Fictional demo", "Demonstração fictícia")].filter(Boolean).join(" · ");
     get("avatar").textContent = profile.avatar === "message" ? "▤" : profile.avatar === "initials" ?
       profile.name.split(/\s+/).slice(0, 2).map((name) => name[0]).join("").toUpperCase() : "✧";
     get("close").setAttribute("aria-label", t("Close chat", "Fechar chat"));
@@ -74,17 +112,16 @@
       messages.set("welcome", welcome);
     }
     for (const message of state.messages) {
+      if (pending && message.requestId === pending.requestId) {
+        pending = undefined;
+        failed = false;
+      }
       if (messages.has(message.id)) continue;
       const card = text("article", "", "message");
       card.dataset.role = message.role;
       card.append(text("div", message.role === "visitor" ? t("You", "Você") :
         message.role === "operator" ? message.operatorName || t("Human operator", "Atendente") : profile.name, "speaker"),
       text("p", message.content));
-      for (const citation of message.citations) {
-        const details = document.createElement("details");
-        details.append(text("summary", citation.name), text("p", citation.excerpt));
-        card.append(details);
-      }
       if (message.outcome === "insufficient" || message.outcome === "offered") {
         const links = text("div", "", "links");
         if (profile.supportEmail) {
@@ -104,40 +141,61 @@
       transcript.append(card);
       messages.set(message.id, card);
     }
-    if (nearEnd) transcript.scrollTop = transcript.scrollHeight;
+    renderPending();
+    if (nearEnd) endOfTranscript();
     const suggestions = get("suggestions");
-    if (state.messages.length) suggestions.replaceChildren();
+    if (state.messages.length || pending || status === "resolved") suggestions.replaceChildren();
     else if (!suggestions.children.length) {
       for (const question of profile.suggestions?.length ? profile.suggestions :
-        [t("How long does shipping take?", "Qual é o prazo da entrega?"), t("What is the return window?", "Qual é o prazo de devolução?")]) {
+        preview ? [] : [t("How long does shipping take?", "Qual é o prazo da entrega?"), t("What is the return window?", "Qual é o prazo de devolução?")]) {
         const button = text("button", question);
         button.type = "button";
-        button.addEventListener("click", () => { input.value = question; input.focus(); });
+        button.addEventListener("click", () => { input.value = question; resize(); input.focus(); });
         suggestions.append(button);
       }
     }
     const offered = state.messages.at(-1)?.outcome === "offered";
     humanButton.textContent = offered ? t("Accept human support", "Aceitar atendimento humano") : t("Talk to a person", "Falar com um atendente");
     humanButton.hidden = status !== "open" || archived;
-    form.hidden = archived || status === "resolved";
+    syncControls();
     output.textContent = status === "waiting" ? t("Waiting for an operator.", "Aguardando um atendente.") :
       status === "handling" ? t("You’re talking to an operator.", "Você está falando com um atendente.") :
-        status === "resolved" || archived ? t("This conversation is closed.", "Esta conversa está encerrada.") : "";
+        status === "resolved" || archived ? t("This conversation is closed.", "Esta conversa está encerrada.") :
+          returned ? t("The conversation returned to the assistant.", "O atendimento voltou para o assistente.") :
+            t("The assistant can help you here.", "O assistente pode ajudar você por aqui.");
+  }
+
+  function discardSession() {
+    saveToken(null);
+    state = undefined;
+    pending = undefined;
+    messages.clear();
+    transcript.replaceChildren();
+    get("suggestions").replaceChildren();
+    syncControls();
   }
 
   function schedule() {
     clearTimeout(timer);
-    if (visible && token && !document.hidden) timer = setTimeout(async () => {
-      try { if (!sending) render(await api("thread")); }
+    if (visible && token && !document.hidden && (state?.messages.length || failed)) timer = setTimeout(async () => {
+      const requestToken = token;
+      try {
+        if (!sending) {
+          const update = await api(state?.version ? "thread?since=" + encodeURIComponent(state.version) : "thread");
+          if (update && !sending && token === requestToken) render(update);
+        }
+        pollingDelay = 3200;
+      }
       catch (error) {
+        if (token !== requestToken) return;
+        if (error.status === 429) pollingDelay = Math.max(3200, error.retryAfter * 1000);
         if (error.status === 401 || error.status === 404) {
-          saveToken(null);
-          form.hidden = true;
+          discardSession();
           output.textContent = t("Close and reopen the chat to start a new session.", "Feche e reabra o chat para começar outra sessão.");
         }
       }
       schedule();
-    }, 5_000);
+    }, state?.status === "resolved" ? Math.max(12_000, pollingDelay) : pollingDelay);
   }
 
   async function connect() {
@@ -158,28 +216,66 @@
         saveToken(issued);
         messages.clear();
         transcript.replaceChildren();
+        pending = undefined;
+        failed = false;
         render(snapshot);
       }
     } catch (error) {
+      if (error.status === 401 || error.status === 404) discardSession();
       output.textContent = error.status === 429 ? t("Usage limit reached. Try again later.", "Limite de uso atingido. Tente mais tarde.") :
         t("Support chat is unavailable here.", "O atendimento está indisponível neste site.");
     } finally { connecting = false; schedule(); }
   }
 
   async function send(content) {
-    if (!content.trim() || sending || !token) return;
+    if (!content.trim() || sending || !token || state?.status === "resolved" || state?.archived) return;
+    if (!pending) pending = { content: content.trim(), requestId: crypto.randomUUID(), locale: t("en-US", "pt-BR") };
+    failed = false;
     sending = true;
-    sendButton.disabled = humanButton.disabled = true;
+    input.value = "";
+    resize();
+    get("suggestions").replaceChildren();
+    renderPending();
+    endOfTranscript();
+    syncControls();
+    output.textContent = state?.status === "open" ? t("Waiting for the assistant…", "Aguardando o assistente…") :
+      t("Sending message…", "Enviando mensagem…");
     try {
-      render(await api("message", { content, locale: t("en-US", "pt-BR") }));
-      input.value = "";
+      const snapshot = await api("message", pending);
+      pending = undefined;
+      render(snapshot);
+      endOfTranscript();
     } catch (error) {
-      output.textContent = error.status === 429 ? t("Usage limit reached. Try again later.", "Limite de uso atingido. Tente mais tarde.") :
-        t("Message not sent. Please try again.", "Mensagem não enviada. Tente novamente.");
-    } finally { sending = false; sendButton.disabled = humanButton.disabled = false; }
+      failed = true;
+      if (error.code === "conversation_resolved" || error.code === "conversation_archived") {
+        pending = undefined;
+        render({ ...state, status: "resolved" });
+      } else if (error.status === 401 || error.status === 404) {
+        discardSession();
+        output.textContent = t("This chat session is unavailable. Reopen the chat to try again.", "Esta sessão está indisponível. Reabra o chat para tentar novamente.");
+      } else {
+        output.textContent = error.status === 429 ? t("Usage limit reached. Try again later.", "Limite de uso atingido. Tente mais tarde.") :
+          t("Message not confirmed. You can safely retry.", "Envio não confirmado. Você pode tentar novamente.");
+      }
+    } finally { sending = false; syncControls(); schedule(); }
   }
 
-  form.addEventListener("submit", (event) => { event.preventDefault(); void send(input.value); });
+  form.addEventListener("submit", (event) => { event.preventDefault(); if (!pending) void send(input.value); });
+  input.addEventListener("input", resize);
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      if (!pending && input.value.trim()) form.requestSubmit();
+    }
+  });
+  retryButton.addEventListener("click", () => { if (pending) void send(pending.content); });
+  restartButton.addEventListener("click", () => {
+    if (connecting || sending) return;
+    saveToken(null);
+    state = undefined;
+    syncControls();
+    void connect();
+  });
   humanButton.addEventListener("click", () => { void send(t("I want to talk to a human", "Quero falar com um atendente")); });
   const close = () => parentOrigin && parent.postMessage({ type: "contextai:close" }, parentOrigin);
   get("close").addEventListener("click", close);

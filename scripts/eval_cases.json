@@ -15,9 +15,24 @@
     {
       "name": "Programa Orbita.txt",
       "content": "O programa fictício de estágio Órbita tem três etapas de seleção: formulário online, desafio de lógica e entrevista com a equipe."
+    },
+    {
+      "name": "Condicoes Boreal.txt",
+      "content": "Na loja fictícia Boreal, o pagamento de compras pode ser parcelado em quatro parcelas mensais sem juros. O parcelamento está disponível para compras a partir de R$ 180."
     }
   ],
   "cases": [
+    {
+      "id": "partial_payment_terms",
+      "question": "Quais são as formas de pagamento na loja Boreal e como funciona o parcelamento?",
+      "outcome": "offered",
+      "fallback": "offer",
+      "source": "Condicoes Boreal.txt",
+      "match": "quatro parcelas",
+      "allow_citations": true,
+      "answer_match": "não informam quais formas de pagamento",
+      "exclude": "pix"
+    },
     {
       "id": "alpine_batteries",
       "question": "What batteries does the Alpine lantern use?",

@@ -93,7 +93,7 @@ CREATE TABLE IF NOT EXISTS contextai.conversation_events (
   conversation uuid NOT NULL,
   id uuid NOT NULL DEFAULT gen_random_uuid(),
   position bigint GENERATED ALWAYS AS IDENTITY,
-  type text NOT NULL CHECK (type IN ('created', 'handoff_automatic', 'handoff_manual', 'claimed', 'returned', 'resolved', 'reopened', 'archived', 'restored')),
+  type text NOT NULL CHECK (type IN ('created', 'handoff_automatic', 'handoff_manual', 'claimed', 'returned', 'resolved', 'reopened', 'archived', 'restored', 'security_blocked', 'security_suspected')),
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (workspace, id),
   FOREIGN KEY (workspace, conversation) REFERENCES contextai.conversations(workspace, id) ON DELETE CASCADE
@@ -102,11 +102,11 @@ DO $archive_events$
 BEGIN
   IF EXISTS (
     SELECT 1 FROM pg_constraint WHERE conrelid = 'contextai.conversation_events'::regclass
-      AND conname = 'conversation_events_type_check' AND pg_get_constraintdef(oid) NOT LIKE '%archived%'
+      AND conname = 'conversation_events_type_check' AND pg_get_constraintdef(oid) NOT LIKE '%security_suspected%'
   ) THEN
     ALTER TABLE contextai.conversation_events DROP CONSTRAINT conversation_events_type_check;
     ALTER TABLE contextai.conversation_events ADD CONSTRAINT conversation_events_type_check
-      CHECK (type IN ('created', 'handoff_automatic', 'handoff_manual', 'claimed', 'returned', 'resolved', 'reopened', 'archived', 'restored'));
+      CHECK (type IN ('created', 'handoff_automatic', 'handoff_manual', 'claimed', 'returned', 'resolved', 'reopened', 'archived', 'restored', 'security_blocked', 'security_suspected'));
   END IF;
 END;
 $archive_events$;
@@ -173,6 +173,9 @@ CREATE TABLE IF NOT EXISTS contextai.rate_limits (
 CREATE INDEX IF NOT EXISTS contextai_inbox ON contextai.conversations (workspace, updated_at DESC);
 CREATE INDEX IF NOT EXISTS contextai_thread ON contextai.messages (workspace, conversation, position);
 ALTER TABLE contextai.messages ADD COLUMN IF NOT EXISTS operator_name text;
+ALTER TABLE contextai.messages ADD COLUMN IF NOT EXISTS client_request_id uuid;
+CREATE UNIQUE INDEX IF NOT EXISTS contextai_message_identity ON contextai.messages (workspace, conversation, client_request_id)
+  WHERE client_request_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS contextai_event_thread ON contextai.conversation_events (workspace, conversation, position);
 CREATE INDEX IF NOT EXISTS contextai_retrieval ON contextai.chunks (workspace, embedding_model);
 CREATE INDEX IF NOT EXISTS contextai_document_chunks ON contextai.chunks (workspace, document);
@@ -189,12 +192,13 @@ CREATE TABLE IF NOT EXISTS contextai.web_visitors (
   token_hash text PRIMARY KEY,
   workspace text NOT NULL,
   channel uuid NOT NULL,
-  conversation uuid NOT NULL,
+  conversation uuid,
   origin text NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   FOREIGN KEY (workspace, channel) REFERENCES contextai.web_channels(workspace, id) ON DELETE CASCADE,
   FOREIGN KEY (workspace, conversation) REFERENCES contextai.conversations(workspace, id) ON DELETE CASCADE
 );
+ALTER TABLE contextai.web_visitors ALTER COLUMN conversation DROP NOT NULL;
 CREATE INDEX IF NOT EXISTS contextai_web_expiry ON contextai.web_visitors (channel, created_at);
 ALTER TABLE contextai.web_channels ENABLE ROW LEVEL SECURITY;
 ALTER TABLE contextai.web_visitors ENABLE ROW LEVEL SECURITY;
@@ -240,6 +244,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON contextai.conversations, contextai.conve
   contextai.rate_limits TO contextai_runtime;
 GRANT SELECT, INSERT, UPDATE ON contextai.web_channels TO contextai_runtime;
 GRANT SELECT, INSERT, DELETE ON contextai.web_visitors TO contextai_runtime;
+GRANT UPDATE (conversation) ON contextai.web_visitors TO contextai_runtime;
 GRANT SELECT ON contextai.workspaces TO contextai_runtime;
 GRANT UPDATE (name, instructions, auto_handoff, tone, reply_language, workspace_name, workspace_mark, onboarding_hidden, onboarding_steps, agent_profile,
   ai_lease, ai_lease_expires)

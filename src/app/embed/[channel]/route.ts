@@ -12,8 +12,9 @@ const document = `<!doctype html>
 <div id="transcript" class="transcript" role="log" aria-live="polite" aria-label="Messages" tabindex="0"></div>
 <div id="suggestions" class="suggestions"></div>
 <p id="status" class="chat-status" role="status"></p>
+<div class="chat-actions"><button id="retry" type="button" hidden>Retry message</button><button id="restart" type="button" hidden>Start a new conversation</button></div>
 <form id="message-form" hidden><label id="message-label" for="message">Your message</label>
-<div><input id="message" maxlength="1500" required autocomplete="off"><button type="submit" id="send">Send</button></div>
+<div><textarea id="message" maxlength="1500" rows="1" required autocomplete="off"></textarea><button type="submit" id="send">Send</button></div>
 <button id="human" type="button">Talk to a person</button></form>
 </main></body></html>`;
 
@@ -32,5 +33,14 @@ export async function GET(request: Request, context: { params: Promise<{ channel
       } });
     } catch { /* Fail closed when the channel or database is unavailable. */ }
   }
-  return new Response("Chat unavailable.", { status: 404, headers: { "Cache-Control": "no-store", "Content-Security-Policy": "frame-ancestors 'none'" } });
+  const pt = request.headers.get("accept-language")?.toLowerCase().startsWith("pt");
+  const title = pt ? "Atendimento indisponível" : "Support chat unavailable";
+  const message = pt ? "Este chat não está disponível para esta sessão." : "This chat is unavailable for this session.";
+  // This fallback is static, contains no channel information, and has no script or form.
+  return new Response(`<!doctype html><html lang="${pt ? "pt-BR" : "en"}"><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
+    <link rel="stylesheet" href="/contextai-chat.css"><main class="chat-unavailable"><h1>${title}</h1><p role="status">${message}</p></main>`, {
+    status: 404, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store",
+      "Content-Security-Policy": "default-src 'none'; style-src 'self'; frame-ancestors http: https:; base-uri 'none'; form-action 'none'" },
+  });
 }

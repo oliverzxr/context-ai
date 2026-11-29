@@ -11,7 +11,7 @@
   button.setAttribute("aria-expanded", "false");
   Object.assign(button.style, {
     position: "fixed", bottom: "max(16px, env(safe-area-inset-bottom))", right: "max(16px, env(safe-area-inset-right))",
-    zIndex: "2147483646", border: "1px solid #60a5fa", borderRadius: "24px", padding: "11px 16px",
+    zIndex: "2147483646", border: "1px solid #60a5fa", borderRadius: "12px", padding: "11px 16px", minHeight: "44px",
     background: "#18181b", color: "#f4f4f5", font: "600 14px system-ui, sans-serif", cursor: "pointer",
   });
   let frame;

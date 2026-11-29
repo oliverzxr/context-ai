@@ -1,4 +1,9 @@
 export type Mode = "demo" | "gemini" | "byok";
+const workspaceViews = ["inbox", "knowledge", "insights", "agent", "playground", "integrations", "preferences"] as const;
+export type WorkspaceView = typeof workspaceViews[number];
+export function workspaceView(value: unknown, account = false): WorkspaceView {
+  return workspaceViews.find((view) => view === value) ?? (account ? "preferences" : "inbox");
+}
 export const geminiModels = ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite"] as const;
 export const tones = ["professional", "friendly", "formal", "concise"] as const;
 export const replyLanguages = ["auto", "pt-BR", "en-US"] as const;
@@ -58,7 +63,8 @@ export const statusTransitions: Record<Status, readonly Status[]> = {
   handling: ["open", "resolved"],
   resolved: ["open"],
 };
-export type EventType = "created" | "handoff_automatic" | "handoff_manual" | "claimed" | "returned" | "resolved" | "reopened" | "archived" | "restored";
+export type EventType = "created" | "handoff_automatic" | "handoff_manual" | "claimed" | "returned" | "resolved" | "reopened" | "archived" | "restored" |
+  "security_blocked" | "security_suspected";
 export interface ConversationEvent {
   id: string;
   type: EventType;
@@ -69,6 +75,7 @@ export type Outcome = "grounded" | "insufficient" | "offered" | "social" | "bloc
 
 export interface Citation {
   id: string;
+  documentId?: string;
   name: string;
   page: number | null;
   excerpt: string;
@@ -78,6 +85,7 @@ export interface Message {
   id: string;
   role: Role;
   operatorName?: string | null;
+  requestId?: string | null;
   content: string;
   citations: Citation[];
   outcome: Outcome | null;
@@ -143,6 +151,8 @@ export interface Workspace {
   ai: AiConnection;
   account?: WorkspaceAccount;
   webPreview?: boolean;
+  webSync?: boolean;
+  scopeStamp?: string;
 }
 
 export interface WebChannel {

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { statusTransitions, type Citation, type Conversation, type ConversationEvent, type DocumentRecord, type EventType,
-  type IndexedDocument, type Message, type Metrics, type Outcome, type Settings, type Status, type Thread } from "@/lib/contracts";
+  type IndexedDocument, type Metrics, type Outcome, type Settings, type Status, type Thread } from "@/lib/contracts";
 import { config, LIMITS } from "./config";
 import type { Database, Query } from "./db";
 import { AppError } from "./errors";
@@ -33,6 +33,23 @@ export async function charge(query: Query, bucket: string, limit: number, second
   if (!rows.length) throw limitReached();
 }
 
+export async function chargeBatch(query: Query, quotas: readonly (readonly [string, number, number])[]) {
+  const now = Math.floor(Date.now() / 1000);
+  const windows = quotas.map(([bucket, cap, seconds]) => ({
+    bucket, cap, start: new Date((now - now % seconds) * 1000), retry: seconds - now % seconds,
+  }));
+  const used = await query<{ bucket: string }>(`
+    WITH quota AS (SELECT * FROM jsonb_to_recordset($1::jsonb) AS q(bucket text, cap int, start timestamptz))
+    INSERT INTO contextai.rate_limits AS r (bucket, window_start, used)
+      SELECT bucket, start, 1 FROM quota ORDER BY bucket
+    ON CONFLICT (bucket, window_start) DO UPDATE SET used = r.used + 1
+      WHERE r.used < (SELECT cap FROM quota WHERE quota.bucket = r.bucket) RETURNING bucket`, [JSON.stringify(windows)]);
+  if (used.length !== windows.length) {
+    const retry = Math.max(...windows.filter(({ bucket }) => !used.some((row) => row.bucket === bucket)).map((row) => row.retry));
+    throw new AppError(429, "rate_limited", "Usage limit reached. Please try again later.", retry);
+  }
+}
+
 export async function newWorkspace(db: Database, workspace: string) {
   const env = config();
   await db.transaction(async (query) => {
@@ -50,11 +67,11 @@ export async function chargeMutation(db: Database, workspace: string, kind: "cha
   const env = config();
   await db.transaction(async (query) => {
     if (privateAccount) {
-      await charge(query, `private:${kind}:minute:${workspace}`, { chat: 4, upload: 2, edit: 30 }[kind], 60);
-      if (kind !== "edit") {
-        await charge(query, `private:${kind}:hour:${workspace}`, kind === "chat" ? 16 : 4, 3600);
-        await charge(query, `private:${kind}:day:${workspace}`, kind === "chat" ? 48 : 8, 86400);
-      }
+      await chargeBatch(query, kind === "edit" ? [[`private:edit:minute:${workspace}`, 30, 60]] : [
+        [`private:${kind}:minute:${workspace}`, kind === "chat" ? 4 : 2, 60],
+        [`private:${kind}:hour:${workspace}`, kind === "chat" ? 16 : 4, 3600],
+        [`private:${kind}:day:${workspace}`, kind === "chat" ? 48 : 8, 86400],
+      ]);
       return;
     }
     await charge(query, `${kind}:${workspace}`, { chat: 12, upload: 4, edit: 30 }[kind], 60);
@@ -86,20 +103,23 @@ export async function withAiLease<T>(query: Query, workspace: string, work: () =
   }
 }
 
+const visibleConversation = "(visitor <> 'Web visitor' OR preview <> '')";
 export const conversations = (query: Query, workspace: string) => query<Conversation>(`
-  SELECT ${conversationFields} FROM contextai.conversations WHERE workspace = $1
+  SELECT ${conversationFields} FROM contextai.conversations WHERE workspace = $1 AND ${visibleConversation}
   ORDER BY updated_at DESC, id`, [workspace]);
 
 export async function thread(query: Query, workspace: string, id: string): Promise<Thread> {
-  const [conversation] = await query<Conversation>(
-    `SELECT ${conversationFields} FROM contextai.conversations WHERE workspace = $1 AND id = $2`, [workspace, id]);
+  const [conversation] = await query<Thread>(`
+    SELECT ${conversationFields},
+      coalesce((SELECT jsonb_agg(jsonb_build_object('id', m.id, 'role', m.role, 'content', m.content,
+        'citations', m.citations, 'outcome', m.outcome, 'operatorName', m.operator_name,
+        'requestId', m.client_request_id, 'createdAt', m.created_at) ORDER BY m.position)
+        FROM contextai.messages m WHERE m.workspace = c.workspace AND m.conversation = c.id), '[]') AS messages,
+      coalesce((SELECT jsonb_agg(jsonb_build_object('id', e.id, 'type', e.type, 'createdAt', e.created_at) ORDER BY e.position)
+        FROM contextai.conversation_events e WHERE e.workspace = c.workspace AND e.conversation = c.id), '[]') AS events
+    FROM contextai.conversations c WHERE c.workspace = $1 AND c.id = $2`, [workspace, id]);
   if (!conversation) throw notFound();
-  const [messages, events] = await Promise.all([query<Message>(`
-    SELECT id, role, content, citations, outcome, operator_name AS "operatorName", created_at AS "createdAt" FROM contextai.messages
-    WHERE workspace = $1 AND conversation = $2 ORDER BY position`, [workspace, id]),
-    query<ConversationEvent>(`SELECT id, type, created_at AS "createdAt" FROM contextai.conversation_events
-      WHERE workspace = $1 AND conversation = $2 ORDER BY position`, [workspace, id])]);
-  return { ...conversation, messages, events };
+  return conversation;
 }
 
 export async function createConversation(db: Database, workspace: string) {
@@ -109,7 +129,7 @@ export async function createConversation(db: Database, workspace: string) {
 export async function createThread(query: Query, workspace: string, visitor = "Demo visitor", title = "New conversation") {
   await query("SELECT id FROM contextai.workspaces WHERE id = $1 FOR UPDATE", [workspace]);
   const [{ count }] = await query<{ count: number }>(
-    "SELECT count(*)::int FROM contextai.conversations WHERE workspace = $1", [workspace]);
+    `SELECT count(*)::int FROM contextai.conversations WHERE workspace = $1 AND ${visibleConversation}`, [workspace]);
   if (count >= LIMITS.conversations) throw new AppError(409, "inbox_full", "This workspace has reached 50 conversations.");
   const [record] = await query<Conversation>(`
     INSERT INTO contextai.conversations (workspace, title, visitor) VALUES ($1, $2, $3)
@@ -118,10 +138,10 @@ export async function createThread(query: Query, workspace: string, visitor = "D
   return { ...record, messages: [], events: [event] };
 }
 
-export async function settings(query: Query, workspace: string): Promise<Settings> {
-  const [record] = await query<Settings>(
-    'SELECT name, instructions, auto_handoff AS "autoHandoff", tone, reply_language AS "replyLanguage", agent_profile AS profile FROM contextai.workspaces WHERE id = $1', [workspace]);
-  return record;
+export async function settings(query: Query, workspace: string, useWorkspaceName = false): Promise<Settings> {
+  const [{ workspaceName, ...record }] = await query<Settings & { workspaceName: string }>(
+    'SELECT name, instructions, auto_handoff AS "autoHandoff", tone, reply_language AS "replyLanguage", agent_profile AS profile, workspace_name AS "workspaceName" FROM contextai.workspaces WHERE id = $1', [workspace]);
+  return useWorkspaceName && !record.profile?.company ? { ...record, profile: { ...record.profile, company: workspaceName } } : record;
 }
 
 export async function saveSettings(query: Query, workspace: string, value: Settings) {
@@ -212,8 +232,32 @@ export async function releaseTurn(query: Query, workspace: string, id: string, l
     WHERE workspace = $1 AND id = $2 AND lease_id = $3`, [workspace, id, lease]);
 }
 
+export async function reserveWebTurn(db: Database, workspace: string, id: string, lease: string, requestId: string | undefined, content: string) {
+  return db.transaction(async (query) => {
+    const [previous] = requestId ? await query<{ content: string }>(`SELECT content FROM contextai.messages
+      WHERE workspace = $1 AND conversation = $2 AND client_request_id = $3`, [workspace, id, requestId]) : [];
+    if (previous) {
+      if (previous.content !== content) throw new AppError(409, "request_conflict", "This request identifier was already used.");
+      return { kind: "existing", existing: await thread(query, workspace, id) } as const;
+    }
+    const { status } = await lockThread(query, workspace, id);
+    // Check again under the conversation row lock in case the initial read raced a commit.
+    const [committed] = requestId ? await query<{ content: string }>(`SELECT content FROM contextai.messages
+      WHERE workspace = $1 AND conversation = $2 AND client_request_id = $3`, [workspace, id, requestId]) : [];
+    if (committed) {
+      if (committed.content !== content) throw new AppError(409, "request_conflict", "This request identifier was already used.");
+      return { kind: "existing", existing: await thread(query, workspace, id) } as const;
+    }
+    if (status === "resolved") throw new AppError(409, "conversation_resolved", "This conversation has ended.");
+    const count = await verifyCapacity(query, workspace, id, status === "open" ? 2 : 1);
+    await query("UPDATE contextai.conversations SET lease_id=$3, lease_until=now() + interval '90 seconds' WHERE workspace=$1 AND id=$2", [workspace, id, lease]);
+    return { kind: "new", status, count } as const;
+  });
+}
+
 export async function saveTurn(db: Database, workspace: string, id: string, lease: string, question: string,
-  first: boolean, status: Status, reply: { content: string; outcome: Outcome; citations: Citation[]; handoff?: "automatic" | "requested" | null } | null) {
+  first: boolean, status: Status, reply: { content: string; outcome: Outcome; citations: Citation[]; handoff?: "automatic" | "requested" | null } | null,
+  requestId?: string, security?: "security_blocked" | "security_suspected") {
   return db.transaction(async (query) => {
     const rows = await query(`
       UPDATE contextai.conversations SET preview = $4, title = CASE WHEN $5 THEN $6 ELSE title END,
@@ -221,8 +265,9 @@ export async function saveTurn(db: Database, workspace: string, id: string, leas
       WHERE workspace = $1 AND id = $2 AND lease_id = $3 RETURNING id`,
       [workspace, id, lease, question, first, question.replace(/\s+/g, " ").slice(0, 62), status]);
     if (!rows.length) throw busy();
-    await query("INSERT INTO contextai.messages (workspace, conversation, role, content) VALUES ($1, $2, 'visitor', $3)",
-      [workspace, id, question]);
+    await query("INSERT INTO contextai.messages (workspace, conversation, role, content, client_request_id) VALUES ($1, $2, 'visitor', $3, $4)",
+      [workspace, id, question, requestId ?? null]);
+    if (security) await recordEvent(query, workspace, id, security);
     if (reply) await query(`
       INSERT INTO contextai.messages (workspace, conversation, role, content, citations, outcome)
       VALUES ($1, $2, 'agent', $3, $4::jsonb, $5)`,
@@ -257,22 +302,28 @@ export async function setArchived(db: Database, workspace: string, id: string, a
     const current = await lockThread(query, workspace, id);
     if (current.archived === archived) return thread(query, workspace, id);
     if (current.status !== "resolved") throw new AppError(409, "archive_requires_resolved", "Resolve the conversation before archiving.");
-    await query(`UPDATE contextai.conversations SET archived_at = CASE WHEN $3::boolean THEN now() ELSE NULL END
+    await query(`UPDATE contextai.conversations SET archived_at = CASE WHEN $3::boolean THEN now() ELSE NULL END, updated_at = now()
       WHERE workspace = $1 AND id = $2`, [workspace, id, archived]);
     await recordEvent(query, workspace, id, archived ? "archived" : "restored");
     return thread(query, workspace, id);
   });
 }
 
-export async function operatorReply(db: Database, workspace: string, id: string, content: string, operatorName?: string) {
+export async function operatorReply(db: Database, workspace: string, id: string, content: string, operatorName?: string, requestId?: string) {
   return db.transaction(async (query) => {
     const { status } = await lockThread(query, workspace, id);
+    const [previous] = requestId ? await query<{ role: string; content: string }>(`SELECT role, content FROM contextai.messages
+      WHERE workspace=$1 AND conversation=$2 AND client_request_id=$3`, [workspace, id, requestId]) : [];
+    if (previous) {
+      if (previous.role !== "operator" || previous.content !== content) throw new AppError(409, "request_conflict", "This request identifier was already used.");
+      return thread(query, workspace, id);
+    }
     if (status !== "waiting" && status !== "handling") {
       throw new AppError(409, "handoff_required", "Send this conversation to the human queue first.");
     }
     await verifyCapacity(query, workspace, id, 1);
-    await query("INSERT INTO contextai.messages (workspace, conversation, role, content, operator_name) VALUES ($1, $2, 'operator', $3, $4)",
-      [workspace, id, content, operatorName ?? null]);
+    await query("INSERT INTO contextai.messages (workspace, conversation, role, content, operator_name, client_request_id) VALUES ($1, $2, 'operator', $3, $4, $5)",
+      [workspace, id, content, operatorName ?? null, requestId ?? null]);
     await query("UPDATE contextai.conversations SET preview = $3, status = 'handling', updated_at = now() WHERE workspace = $1 AND id = $2",
       [workspace, id, content]);
     if (status === "waiting") await recordEvent(query, workspace, id, "claimed");
@@ -286,7 +337,7 @@ export async function metrics(query: Query, workspace: string, timeZone = "UTC")
       SELECT count(*)::int AS total, count(*) FILTER (WHERE status = 'waiting')::int AS waiting,
         count(*) FILTER (WHERE status = 'handling')::int AS handling,
         count(*) FILTER (WHERE status = 'resolved')::int AS resolved
-      FROM contextai.conversations WHERE workspace = $1`, [workspace]),
+      FROM contextai.conversations WHERE workspace = $1 AND ${visibleConversation}`, [workspace]),
     query<Pick<Metrics, "grounded" | "insufficient">>(`
       SELECT count(*) FILTER (WHERE outcome = 'grounded')::int AS grounded,
         count(*) FILTER (WHERE outcome IN ('insufficient', 'offered'))::int AS insufficient

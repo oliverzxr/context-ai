@@ -111,7 +111,9 @@ test("persists the inbox preferences and previews indexed PDF passages", async (
   await page.getByLabel("Customer panel open by default").check();
   await page.getByLabel("Default queue order").selectOption("oldest");
   await page.reload();
+  await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
   await expect(page.locator(".app-shell")).toHaveAttribute("data-density", "compact");
+  await nav.getByRole("button", { name: /^Inbox/ }).click();
   expect(await row.evaluate((element) => element.getBoundingClientRect().height)).toBeLessThan(comfortableHeight - 8);
   await expect(page.getByRole("button", { name: "Close customer panel" })).toBeVisible();
   await expect(page.locator(".conversation-item").first()).toContainText("Finley Martin");

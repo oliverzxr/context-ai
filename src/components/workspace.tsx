@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight, BarChart3, BookOpen, ChevronDown, CircleHelp, FlaskConical, Layers2, LogOut, MessageSquareMore, PanelLeftClose, PanelLeftOpen, Plug, Search, Settings2, Sparkles, Zap } from "lucide-react";
 import { useRouter } from "next/navigation";
-import type { AiConnection, Conversation, DocumentRecord, Metrics, Settings, Status, Thread, Workspace, WorkspaceAccount } from "@/lib/contracts";
-import { api, loadWorkspace, streamMessage, workspaceError } from "@/lib/client";
+import { workspaceView, type AiConnection, type Conversation, type DocumentRecord, type Metrics, type Settings, type Status, type Thread, type Workspace, type WorkspaceAccount, type WorkspaceView } from "@/lib/contracts";
+import { api, loadWorkspace, streamMessage, WorkspaceError, workspaceError } from "@/lib/client";
 import { Inbox } from "./inbox";
 import { Brand, initials, Notice } from "./ui";
 import { useThemeEnvironment } from "./theme";
@@ -16,7 +16,7 @@ import { AgentSettings, BootstrapState, Dashboard, Library } from "./views";
 import { Integrations } from "./integrations";
 import { AccountSettings } from "./account-settings";
 import { Onboarding } from "./onboarding";
-import { authRequest, useAuthErrors } from "./auth-form";
+import { accountChanges, authRequest, useAuthErrors } from "./auth-form";
 
 const navigation = {
   inbox: { title: ["Inbox", "Inbox"], heading: ["Inbox", "Inbox"], icon: MessageSquareMore,
@@ -34,7 +34,17 @@ const navigation = {
   preferences: { title: ["Settings", "Configurações"], heading: ["Settings", "Configurações"], icon: Settings2,
     description: ["Manage your workspace, profile, security and support preferences.", "Gerencie seu workspace, perfil, segurança e preferências de atendimento."] },
 } as const;
-type View = keyof typeof navigation;
+type View = WorkspaceView;
+
+function cacheThread(cache: Map<string, Thread>, thread: Thread) {
+  cache.delete(thread.id);
+  cache.set(thread.id, thread);
+  if (cache.size > 12) cache.delete(cache.keys().next().value!);
+}
+
+function invalidatedSession(failure: unknown) {
+  return failure instanceof WorkspaceError && ["account_required", "workspace_changed", "accounts_disabled", "account_deleting"].includes(failure.code);
+}
 
 export function WorkspaceApp({ privateAccount = false, initialView = "inbox" }: { privateAccount?: boolean; initialView?: View } = {}) {
   return <LanguageProvider><WorkspaceContent privateAccount={privateAccount} initialView={initialView} /></LanguageProvider>;
@@ -51,6 +61,10 @@ function WorkspaceContent({ privateAccount, initialView }: { privateAccount: boo
   const [onboardingClosing, setOnboardingClosing] = useState(false);
   const profileMenu = useRef<HTMLDetailsElement>(null);
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
+  const threadCache = useRef(new Map<string, Thread>());
+  const selectingRequest = useRef(0);
+  const operatorRetry = useRef<{ threadId: string; content: string; requestId: string } | null>(null);
+  const [selecting, setSelecting] = useState(false);
   const [booting, setBooting] = useState(true);
   const [busy, setBusy] = useState(false);
   const [metrics, setMetrics] = useState<Metrics | null>(null);
@@ -82,8 +96,34 @@ function WorkspaceContent({ privateAccount, initialView }: { privateAccount: boo
     return () => { active = false; };
   }, []);
 
-  const canPollWeb = (workspace?.mode === "demo" || workspace?.webPreview) && view === "inbox" && !busy;
+  useEffect(() => {
+    function restoreView() {
+      const query = new URLSearchParams(window.location.search);
+      setInitialAgentTab("identity");
+      setView(workspaceView(query.get("view"), query.get("section") === "account"));
+    }
+    window.addEventListener("popstate", restoreView);
+    return () => window.removeEventListener("popstate", restoreView);
+  }, []);
+
+  useEffect(() => {
+    if (!privateAccount || typeof BroadcastChannel === "undefined") return;
+    const channel = new BroadcastChannel(accountChanges);
+    channel.onmessage = ({ data }) => {
+      if (data !== "changed") return;
+      setWorkspace(null);
+      window.location.reload();
+    };
+    return () => channel.close();
+  }, [privateAccount]);
+
+  const sessionLost = useEffectEvent((failure: unknown) => {
+    if (invalidatedSession(failure)) describeError(failure);
+  });
+
+  const canPollWeb = workspace?.webSync && view === "inbox" && !busy && !selecting;
   const selectedWebThread = workspace?.thread?.visitor === "Web visitor" ? workspace.thread.id : undefined;
+  const selectedVersion = selectedWebThread ? workspace?.thread?.updatedAt : undefined;
   useEffect(() => {
     if (!canPollWeb) return;
     let active = true;
@@ -92,26 +132,36 @@ function WorkspaceContent({ privateAccount, initialView }: { privateAccount: boo
       if (document.hidden || running) return;
       running = true;
       try {
-        const [conversations, thread] = await Promise.all([
-          api<Conversation[]>("conversations"),
-          selectedWebThread ? api<Thread>(`conversations/${selectedWebThread}`) : undefined,
-        ]);
-        if (active) setWorkspace((current) => current && ({
-          ...current, conversations, thread: thread && thread.id === current.thread?.id ? thread : current.thread,
-        }));
-      } catch { /* Keep the last loaded queue during a temporary polling failure. */ }
+        const query = selectedWebThread ? `?thread=${encodeURIComponent(selectedWebThread)}&since=${encodeURIComponent(selectedVersion ?? "")}` : "";
+        const { conversations, thread } = await api<{ conversations: Conversation[]; thread: Thread | null }>("inbox/sync" + query);
+        if (active) {
+          if (thread) cacheThread(threadCache.current, thread);
+          setWorkspace((current) => {
+            if (!current) return current;
+            const next = thread?.id === current.thread?.id && thread ? thread : current.thread;
+            if (next === current.thread && JSON.stringify(conversations) === JSON.stringify(current.conversations)) return current;
+            return { ...current, conversations, thread: next };
+          });
+        }
+      } catch (failure) { if (active) sessionLost(failure); }
       finally { running = false; }
     }
-    const interval = window.setInterval(() => void refreshWeb(), 6_000);
+    const interval = window.setInterval(() => void refreshWeb(), selectedWebThread ? 2_500 : 4_000);
     window.addEventListener("focus", refreshWeb);
+    document.addEventListener("visibilitychange", refreshWeb);
     return () => {
       active = false;
       window.clearInterval(interval);
       window.removeEventListener("focus", refreshWeb);
+      document.removeEventListener("visibilitychange", refreshWeb);
     };
-  }, [canPollWeb, selectedWebThread]);
+  }, [canPollWeb, selectedWebThread, selectedVersion]);
 
   function describeError(failure: unknown) {
+    if (invalidatedSession(failure)) {
+      threadCache.current.clear();
+      setWorkspace(null);
+    }
     setError(workspaceError(failure, locale));
   }
 
@@ -139,13 +189,18 @@ function WorkspaceContent({ privateAccount, initialView }: { privateAccount: boo
     }
   }
 
-  function recordThread(thread: Thread) {
+  function showThread(thread: Thread) {
     const { id, title, visitor, status, preview, updatedAt, archivedAt } = thread;
     const item: Conversation = { id, title, visitor, status, preview, updatedAt, archivedAt };
     setWorkspace((current) => current && ({
       ...current, thread, conversations: [item, ...current.conversations.filter((conversation) => conversation.id !== id)]
         .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)),
     }));
+  }
+
+  function recordThread(thread: Thread) {
+    cacheThread(threadCache.current, thread);
+    showThread(thread);
   }
 
   async function refreshMetrics() {
@@ -156,12 +211,26 @@ function WorkspaceContent({ privateAccount, initialView }: { privateAccount: boo
     finally { setMetricsLoading(false); }
   }
 
+  const loadMetrics = useEffectEvent(refreshMetrics);
+  const workspaceReady = !!workspace;
+  useEffect(() => {
+    if (view !== "insights" || !workspaceReady) return;
+    const frame = requestAnimationFrame(() => void loadMetrics());
+    return () => cancelAnimationFrame(frame);
+  }, [view, workspaceReady]);
+
   function navigate(next: View, focus = true) {
     if (next === "agent") setInitialAgentTab("identity");
     setView(next);
     setNotice("");
     setError("");
-    if (next === "insights") void refreshMetrics();
+    if (next !== view) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("section");
+      if (next === "inbox") url.searchParams.delete("view");
+      else url.searchParams.set("view", next);
+      window.history.pushState(null, "", url);
+    }
     if (focus) requestAnimationFrame(() => document.getElementById("page-title")?.focus({ preventScroll: true }));
   }
 
@@ -170,9 +239,28 @@ function WorkspaceContent({ privateAccount, initialView }: { privateAccount: boo
     setInitialAgentTab("provider");
   }
 
-  function select(id: string) {
-    if (id === workspace?.thread?.id) return Promise.resolve(true);
-    return run(async () => { recordThread(await api<Thread>(`conversations/${id}`)); });
+  async function select(id: string) {
+    if (busy) return false;
+    const attempt = ++selectingRequest.current;
+    const active = workspace?.thread;
+    if (active) cacheThread(threadCache.current, active);
+    const copy = threadCache.current.get(id);
+    const item = workspace?.conversations.find((conversation) => conversation.id === id);
+    if (copy) {
+      setWorkspace((current) => current && { ...current, thread: copy });
+      if (copy.updatedAt === item?.updatedAt) { setSelecting(false); return true; }
+    }
+    setSelecting(true);
+    setError("");
+    try {
+      const loaded = await api<Thread>(`conversations/${id}`);
+      if (attempt !== selectingRequest.current) return false;
+      recordThread(loaded);
+      return true;
+    } catch (failure) {
+      if (attempt === selectingRequest.current) describeError(failure);
+      return false;
+    } finally { if (attempt === selectingRequest.current) setSelecting(false); }
   }
 
   function create() {
@@ -184,7 +272,17 @@ function WorkspaceContent({ privateAccount, initialView }: { privateAccount: boo
     if (!thread) return false;
     return run(async () => {
       if (operator) {
-        recordThread(await api<Thread>(`conversations/${thread.id}/operator-reply`, "POST", { content }));
+        const previous = operatorRetry.current;
+        const requestId = previous?.threadId === thread.id && previous.content === content ? previous.requestId : crypto.randomUUID();
+        operatorRetry.current = { threadId: thread.id, content, requestId };
+        showThread({ ...thread, status: "handling", preview: content, messages: [...thread.messages, {
+          id: requestId, role: "operator", content, citations: [], outcome: null, createdAt: "",
+          operatorName: workspace?.account?.displayName,
+        }] });
+        try {
+          recordThread(await api<Thread>(`conversations/${thread.id}/operator-reply`, "POST", { content, requestId }));
+          operatorRetry.current = null;
+        } catch (failure) { showThread(thread); throw failure; }
         return;
       }
       setPending({ content, draft: "" });
@@ -197,10 +295,13 @@ function WorkspaceContent({ privateAccount, initialView }: { privateAccount: boo
   }
 
   function updateStatus(status: Status) {
-    const id = workspace?.thread?.id;
-    if (!id) return;
+    const active = workspace?.thread;
+    if (!active) return;
+    const { id } = active;
     void run(async () => {
-      recordThread(await api<Thread>(`conversations/${id}/status`, "PATCH", { status }));
+      showThread({ ...active, status });
+      try { recordThread(await api<Thread>(`conversations/${id}/status`, "PATCH", { status })); }
+      catch (failure) { showThread(active); throw failure; }
       setNotice(status === "waiting" ? t("Conversation added to the human queue.", "Conversa encaminhada para a fila humana.") :
         status === "handling" ? t("Conversation assigned to human support.", "Conversa assumida pelo atendimento humano.") :
         status === "resolved" ? t("Conversation marked resolved.", "Conversa marcada como resolvida.") :
@@ -381,7 +482,8 @@ function WorkspaceContent({ privateAccount, initialView }: { privateAccount: boo
         </label>
         {mode && <span className={`mode-tag ${demo ? "demo" : "live"}`} title={demo ? t("Fictional data and local replies", "Dados fictícios e respostas locais") : t("Provider-backed generation", "Geração com provedor de IA")}>
           <Zap size={16} aria-hidden="true" />{demo ? t("Demo mode", "Modo demonstração") :
-            workspace?.ai.disabled ? t("Private workspace", "Workspace privado") : mode === "byok" ? "Gemini BYOK" : "Gemini"}</span>}
+            workspace?.ai.disabled ? t("Private workspace", "Workspace privado") : mode === "byok" ?
+              (workspace?.ai.keyConfigured ? t("Gemini connected", "Gemini conectado") : t("Gemini · setup required", "Gemini · falta configurar")) : "Gemini"}</span>}
       </header>
       <main className="main-content" id="main" tabIndex={-1}>
         <div className="page-heading"><h1 id="page-title" tabIndex={-1}>{t(viewInfo.heading[0], viewInfo.heading[1])}</h1>
@@ -398,7 +500,7 @@ function WorkspaceContent({ privateAccount, initialView }: { privateAccount: boo
             <Onboarding workspace={workspace} busy={busy} closing={onboardingClosing} navigate={(next, provider) => provider ? openProvider() : navigate(next)}
               hide={() => void hideOnboarding()} />}
           {view === "inbox" && <Inbox conversations={workspace.conversations} thread={workspace.thread} settings={workspace.settings} demo={demo} search={search}
-            busy={busy} pending={pending} select={select} create={create} send={send} status={updateStatus} archive={archiveConversation} openLibrary={() => navigate("knowledge")} />}
+            busy={busy} selecting={selecting} pending={pending} select={select} create={create} send={send} status={updateStatus} archive={archiveConversation} openLibrary={() => navigate("knowledge")} />}
           {view === "knowledge" && <Library documents={workspace.documents} upload={upload} remove={remove} busy={busy} reindex={reindex}
             generative={!demo} canImport={demo || workspace.ai.keyConfigured} providerDisabled={workspace.ai.disabled} openAgent={openProvider} />}
           {view === "insights" && <Dashboard metrics={metrics} loading={metricsLoading} retry={() => void refreshMetrics()} />}

@@ -6,7 +6,7 @@ import { accountAction, handleAccountAction, requireAuthConfig, verifiedAccount 
 import { workspaceCookieName } from "./auth-cookies";
 import { agentAvatars, detailLevels, fallbackModes, geminiModels, replyLanguages, suggestionLimit, suggestionMaxLength, supportStatuses, tones, validSuggestions, workspaceMarks, type Message, type PlaygroundRun, type Settings, type StreamEvent, type Workspace } from "@/lib/contracts";
 import { answer } from "./answer";
-import { contextualQuery, conversationalReply, extractiveQuery, hasSecret, replyLocale, unsafePassage } from "./conversation";
+import { contextualQuery, conversationalReply, extractiveQuery, hasSecret, manipulationSignal, replyLocale, unsafePassage } from "./conversation";
 import { config, LIMITS } from "./config";
 import { database, ensureAccountIsolation, scopedDatabase, type Database } from "./db";
 import { AppError, publicError } from "./errors";
@@ -16,12 +16,15 @@ import * as credentials from "./credentials";
 import { configuredEmbeddingModel, demoRuntime, fixedByokEmbedding, googleRuntime, vectorSpace, type Runtime } from "./provider";
 import * as store from "./store";
 import * as webChannel from "./web-channel";
+import { measure, timedResponse } from "./timing";
 
 const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
 const sessionId = (token: string) => createHash("sha256").update(token).digest("hex");
+const scopeStamp = (workspace: string) => sessionId(`cache-scope:${workspace}`);
 const string = (max: number) => z.string().trim().min(1).max(max);
 const messageSchema = z.object({ content: string(LIMITS.messageLength).refine((text) => !hasSecret(text), "Remove the credential before sending."),
   locale: z.enum(["pt-BR", "en-US"]).optional() }).strict();
+const widgetMessageSchema = messageSchema.extend({ requestId: z.uuid().optional() });
 const statusSchema = z.object({ status: z.enum(supportStatuses) }).strict();
 const safeText = (max: number) => z.string().trim().max(max).refine((text) => !unsafePassage(text));
 const statusCopy = (max: number) => safeText(max).refine((text) =>
@@ -131,6 +134,8 @@ async function workspaceResponse(db: Database, request: NextRequest, workspace: 
   const result: Workspace = { mode: accountByok === undefined ? config().AI_MODE : "byok", conversations, settings, documents, thread,
     ai: await credentials.connection(db.query, workspace, accountByok),
     webPreview: !!email && webChannel.privateWebPreview(),
+    webSync: email ? webChannel.privateWebPreview() : webChannel.webDemoAllowed() && !webChannel.privateWebPreview(),
+    scopeStamp: email ? scopeStamp(workspace) : undefined,
     account: email ? { email, displayName, ...await accountProfile(db.query, workspace) } : undefined };
   const response = json(result);
   if (token) response.cookies.set(workspaceCookieName(), token, {
@@ -156,12 +161,14 @@ async function streamReply(db: Database, workspace: string, id: string, request:
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
     async start(sink) {
+      let committed = false;
       const send = (event: StreamEvent) => {
         if (!signal.aborted) sink.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
       };
       try {
         const thread = await commitVisitorTurn(db, workspace, id, lease, status, count, content,
           (text) => send({ type: "delta", text }), signal, { accountByok, locale });
+        committed = true;
         send({ type: "done", thread });
       } catch (error) {
         if (!signal.aborted) {
@@ -169,7 +176,7 @@ async function streamReply(db: Database, workspace: string, id: string, request:
           send({ type: "error", error: { code: failure.code, message: failure.message } });
         }
       } finally {
-        await store.releaseTurn(db.query, workspace, id, lease).catch(() => {});
+        if (!committed) await store.releaseTurn(db.query, workspace, id, lease).catch(() => {});
         if (!controller.signal.aborted) sink.close();
       }
     },
@@ -180,7 +187,7 @@ async function streamReply(db: Database, workspace: string, id: string, request:
   });
 }
 
-type ReplyOptions = { accountByok?: boolean; locale?: "pt-BR" | "en-US"; examplesOnly?: boolean };
+type ReplyOptions = { accountByok?: boolean; locale?: "pt-BR" | "en-US"; examplesOnly?: boolean; requestId?: string };
 
 function providerOperation<T>(db: Database, workspace: string, accountByok: boolean | undefined, operation: () => Promise<T>) {
   return accountByok === true || (accountByok === undefined && config().AI_MODE !== "demo")
@@ -189,13 +196,15 @@ function providerOperation<T>(db: Database, workspace: string, accountByok: bool
 
 async function commitVisitorTurn(db: Database, workspace: string, id: string, lease: string, status: Workspace["conversations"][number]["status"],
   count: number, content: string, emit: (text: string) => void, signal: AbortSignal, options: ReplyOptions) {
-  const [current, settings] = await Promise.all([
-    store.thread(db.query, workspace, id), store.settings(db.query, workspace),
-  ]);
-  const reply = status === "open" ? (await runAnswer(db, workspace, content,
-    await withWorkspaceCompany(db, workspace, settings, options.accountByok !== undefined), current.messages, emit, signal, options)).reply : null;
+  const reply = status === "open" ? await (async () => {
+    const [current, settings] = await db.transaction(async (query) => [
+      await store.thread(query, workspace, id), await store.settings(query, workspace, options.accountByok !== undefined),
+    ] as const);
+    return (await runAnswer(db, workspace, content, settings, current.messages, emit, signal, options)).reply;
+  })() : null;
   signal.throwIfAborted();
-  const saved = await store.saveTurn(db, workspace, id, lease, content, count === 0, reply?.handoff ? "waiting" : status, reply);
+  const saved = await measure("persist", () => store.saveTurn(db, workspace, id, lease, content, count === 0,
+    reply?.handoff ? "waiting" : status, reply, options.requestId, manipulationSignal(content, reply?.outcome === "blocked")));
   if (reply?.handoff) emit(reply.content);
   return saved;
 }
@@ -213,13 +222,13 @@ async function runAnswer(db: Database, workspace: string, question: string, sett
   const contextual = contextualQuery(question, history);
   const expanded = runtime.kind === "demo" ? extractiveQuery(contextual) : contextual;
   let search = expanded;
-  let evidence = await retrieve(db.query, workspace, search, signal, runtime, options.examplesOnly);
+  let evidence = await measure("retrieve", () => retrieve(db.query, workspace, search, signal, runtime, options.examplesOnly));
   if (!evidence.length && (search !== question || (runtime.kind === "generative" && settings.profile?.company &&
     /\b(?:program[am]?|selec[aã]o|process[eo]|etapas|stages)\b/i.test(question)))) {
     search = search !== question ? question : `${question}\n${settings.profile?.company}`;
-    evidence = await retrieve(db.query, workspace, search, signal, runtime, options.examplesOnly);
+    evidence = await measure("retrieve", () => retrieve(db.query, workspace, search, signal, runtime, options.examplesOnly));
   }
-  const reply = await answer(question, evidence, settings, history, emit, signal, runtime, locale, search);
+  const reply = await measure("generate", () => answer(question, evidence, settings, history, emit, signal, runtime, locale, search));
   return { reply, evidence, runtime };
   });
 }
@@ -230,7 +239,7 @@ async function upload(db: Database, workspace: string, request: NextRequest, acc
   const form = await body.formData().catch(() => null);
   const file = form?.get("file");
   if (!(file instanceof File)) throw new AppError(400, "missing_file", "Select a document to import.");
-  const document = await extract(file);
+  const document = await measure("extract", () => extract(file));
   return providerOperation(db, workspace, accountByok, async () => {
     const runtime = await credentials.runtimeFor(db.query, workspace, accountByok);
     const [{ duplicate, count }] = await db.query<{ duplicate: boolean; count: number }>(
@@ -247,10 +256,10 @@ async function upload(db: Database, workspace: string, request: NextRequest, acc
 async function verifyGemini(runtime: Runtime, signal: AbortSignal) {
   if (runtime.kind !== "generative") throw new AppError(409, "credential_required", "Configure Gemini before testing.");
   const { generateText } = await import("ai");
-  await embeddings(["Fieldwork calibration fixture"], "query", signal, runtime);
-  const result = await generateText({ model: runtime.provider.language, prompt: "Reply with OK.", maxOutputTokens: 24,
+  await embeddings(["ContextAI calibration fixture"], "query", signal, runtime);
+  const result = await measure("generate", () => generateText({ model: runtime.provider.language, prompt: "Reply with OK.", maxOutputTokens: 24,
     maxRetries: 0, abortSignal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
-    providerOptions: { google: { thinkingConfig: { thinkingLevel: "minimal" } } } });
+    providerOptions: { google: { thinkingConfig: { thinkingLevel: "minimal" } } } }));
   if (result.finishReason === "error") throw new AppError(503, "provider_unavailable", "Gemini could not complete the connection test.");
 }
 
@@ -282,7 +291,7 @@ async function dispatch(request: NextRequest, path: string[]) {
     if (path.length === 1 && path[0] === "auth" && request.method === "POST") {
       return json(await handleAccountAction(await readJson(request, accountAction)));
     }
-    const user = await verifiedAccount();
+    const user = await measure("auth", verifiedAccount);
     const name = user.user_metadata?.display_name;
     const displayName = typeof name === "string" ? name.trim().slice(0, 60) : undefined;
     if (path.join("/") === "auth/account" && request.method === "GET") {
@@ -292,6 +301,8 @@ async function dispatch(request: NextRequest, path: string[]) {
     const databaseConnection = await database();
     await ensureAccountIsolation(databaseConnection);
     const workspace = await privateWorkspace(databaseConnection, user.id);
+    const earlierScope = request.headers.get("x-contextai-cache-scope");
+    if (earlierScope && earlierScope !== scopeStamp(workspace)) throw new AppError(409, "workspace_changed", "The active workspace changed. Reload before continuing.");
     return dispatchWorkspace(request, path.slice(1), scopedDatabase(databaseConnection, workspace), workspace, env.byok, user.email, displayName);
   }
   const { AI_MODE: mode } = config();
@@ -310,24 +321,35 @@ async function dispatchWeb(request: NextRequest, path: string[]) {
   const { db, workspace } = await webChannel.webAccess(request);
   if (action === "session" && request.method === "POST") {
     const { origin } = await readJson(request, z.object({ origin: webOrigin }).strict());
-    const { channel, token, conversation } = await webChannel.openVisitor(db, channelId, origin, workspace);
-    return json({ token, ...await webChannel.visitorSnapshot(db.query, channel, conversation) }, 201);
+    const { channel, token } = await webChannel.openVisitor(db, channelId, origin, workspace);
+    return json({ token, ...await webChannel.visitorSnapshot(db.query, channel, null) }, 201);
   }
   if (!(action === "thread" && request.method === "GET") && !(action === "message" && request.method === "POST")) {
     throw new AppError(404, "not_found", "This endpoint does not exist.");
   }
-  const { channel, id } = await webChannel.requireVisitor(db, channelId, request.headers.get("authorization"),
+  const visitor = await webChannel.requireVisitor(db, channelId, request.headers.get("authorization"),
     request.headers.get("x-contextai-parent"), request.method === "POST", workspace);
-  if (action === "thread") return json(await webChannel.visitorSnapshot(db.query, channel, id));
-  const { content, locale } = await readJson(request, messageSchema);
+  const { channel } = visitor;
+  if (action === "thread") {
+    if (visitor.version && request.nextUrl.searchParams.get("since") === visitor.version) return new Response(null, {
+      status: 204, headers: { "Cache-Control": "no-store" },
+    });
+    return json(await db.transaction((query) => webChannel.visitorSnapshot(query, channel, visitor.id, visitor.version)));
+  }
+  const { content, locale, requestId } = await readJson(request, widgetMessageSchema);
+  const id = visitor.id ?? await webChannel.startConversation(db, channel, visitor.hash, visitor.origin);
   const lease = randomUUID();
-  const { status, count } = await store.reserveTurn(db, channel.workspace, id, lease);
+  const turn = await store.reserveWebTurn(db, channel.workspace, id, lease, requestId, content);
+  if (turn.kind === "existing") return json(await webChannel.visitorSnapshot(db.query, channel, turn.existing));
+  const { status, count } = turn;
+  let committed = false;
   try {
     if (workspace && status === "open") await store.chargeMutation(db, workspace, "chat", true);
     const saved = await commitVisitorTurn(db, channel.workspace, id, lease, status, count, content,
-      () => {}, request.signal, { examplesOnly: !workspace, accountByok: workspace ? true : undefined, locale });
+      () => {}, request.signal, { examplesOnly: !workspace, accountByok: workspace ? true : undefined, locale, requestId });
+    committed = true;
     return json(await webChannel.visitorSnapshot(db.query, channel, saved));
-  } finally { await store.releaseTurn(db.query, channel.workspace, id, lease).catch(() => {}); }
+  } finally { if (!committed) await store.releaseTurn(db.query, channel.workspace, id, lease).catch(() => {}); }
 }
 
 async function dispatchWorkspace(request: NextRequest, path: string[], db: Database, workspace: string | null,
@@ -417,6 +439,17 @@ async function dispatchWorkspace(request: NextRequest, path: string[], db: Datab
     return json(await store.metrics(db.query, workspace, timeZone));
   }
   if (route === "conversations" && method === "GET") return json(await store.conversations(db.query, workspace));
+  if (route === "inbox/sync" && method === "GET") {
+    const candidate = request.nextUrl.searchParams.get("thread");
+    const id = z.uuid().safeParse(candidate).data;
+    const since = request.nextUrl.searchParams.get("since");
+    return json(await db.transaction(async (query) => {
+      const conversations = await store.conversations(query, workspace);
+      const match = id && conversations.find((item) => item.id === id);
+      const thread = match && new Date(match.updatedAt).toISOString() !== since ? await store.thread(query, workspace, match.id) : null;
+      return { conversations, thread };
+    }));
+  }
   if (route === "conversations" && method === "POST") {
     await store.chargeMutation(db, workspace, "edit", privateAccount);
     return json(await store.createConversation(db, workspace), 201);
@@ -451,10 +484,10 @@ async function dispatchWorkspace(request: NextRequest, path: string[], db: Datab
     if (!action && method === "GET") return json(await store.thread(db.query, workspace, id));
     if (action === "reply" && method === "POST") return streamReply(db, workspace, id, request, accountByok);
     if (action === "operator-reply" && method === "POST") {
-      const { content } = await readJson(request, messageSchema);
+      const { content, requestId } = await readJson(request, widgetMessageSchema);
       await store.chargeMutation(db, workspace, "edit", privateAccount);
       const operatorName = displayName && !displayName.includes("@") && !hasSecret(displayName) ? displayName : undefined;
-      return json(await store.operatorReply(db, workspace, id, content, operatorName));
+      return json(await store.operatorReply(db, workspace, id, content, operatorName, requestId));
     }
     if (action === "status" && method === "PATCH") {
       const { status } = await readJson(request, statusSchema);
@@ -471,12 +504,14 @@ async function dispatchWorkspace(request: NextRequest, path: string[], db: Datab
 }
 
 export async function handle(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
-  try {
-    return await dispatch(request, (await context.params).path);
-  } catch (error) {
-    const { status, code, message, retryAfter } = publicError(error);
-    const response = json({ error: { code, message } }, status);
-    if (retryAfter) response.headers.set("Retry-After", String(retryAfter));
-    return response;
-  }
+  return timedResponse(async () => {
+    try {
+      return await dispatch(request, (await context.params).path);
+    } catch (error) {
+      const { status, code, message, retryAfter } = publicError(error);
+      const response = json({ error: { code, message } }, status);
+      if (retryAfter) response.headers.set("Retry-After", String(retryAfter));
+      return response;
+    }
+  });
 }

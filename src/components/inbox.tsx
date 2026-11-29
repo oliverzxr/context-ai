@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import {
   Archive, ArchiveRestore, ArrowDownLeft, ArrowLeft, ArrowUpRight, CalendarClock, ChevronDown, ChevronLeft, ChevronRight, CircleCheck,
-  FileText, Headphones, Inbox as InboxIcon, MessageSquare, PanelRight, Plus, Send, UserRound, X,
+  FileText, Headphones, Inbox as InboxIcon, MessageSquare, PanelRight, Plus, Send, ShieldAlert, UserRound, X,
 } from "lucide-react";
 import { statusTransitions, type Citation, type Conversation, type EventType, type Message, type Settings, type Status, type Thread } from "@/lib/contracts";
 import { useLanguage } from "./language";
@@ -23,6 +23,8 @@ const eventLabels: Record<EventType, [string, string]> = {
   reopened: ["Conversation reopened", "Conversa reaberta"],
   archived: ["Conversation archived", "Conversa arquivada"],
   restored: ["Conversation restored to the inbox", "Conversa restaurada para a fila"],
+  security_blocked: ["A protection rule blocked a message", "Uma regra de proteção bloqueou uma mensagem"],
+  security_suspected: ["Message marked for review", "Mensagem sinalizada para revisão"],
 };
 const drawerQuery = "(max-width: 1240px)";
 function watchDrawer(update: () => void) {
@@ -41,6 +43,13 @@ function VisitorAvatar({ name, className = "" }: { name: string; className?: str
   return <span className={`visitor-avatar ${className}`} data-palette={palette} aria-hidden="true">{initials(name)}</span>;
 }
 
+function localVisitor(value: string, locale: string) {
+  return value === "Web visitor" && locale === "pt-BR" ? "Visitante do site" : value;
+}
+function localTitle(value: string, locale: string) {
+  return value === "Web conversation" && locale === "pt-BR" ? "Atendimento pelo site" : value;
+}
+
 interface InboxProps {
   conversations: Conversation[];
   thread: Thread | null;
@@ -48,6 +57,7 @@ interface InboxProps {
   demo: boolean;
   search: string;
   busy: boolean;
+  selecting?: boolean;
   pending: { content: string; draft: string } | null;
   select: (id: string) => Promise<boolean>;
   create: () => Promise<boolean>;
@@ -67,7 +77,7 @@ function ConversationList({ conversations, thread, busy, search, select, create 
   const query = searchable(search, locale);
   const matchingSearch = conversations.filter((item) =>
     (archiveOnly ? !!item.archivedAt : !item.archivedAt || !!query) &&
-    searchable(`${item.title} ${item.visitor} ${item.preview}`, locale).includes(query));
+    searchable(`${localTitle(item.title, locale)} ${localVisitor(item.visitor, locale)} ${item.preview}`, locale).includes(query));
   const counts: Record<Filter, number> = { all: matchingSearch.length, open: 0, waiting: 0, resolved: 0 };
   matchingSearch.forEach(({ status }) => counts[status === "handling" ? "waiting" : status]++);
   const sorted = sort === "oldest" ? matchingSearch.toReversed() : matchingSearch;
@@ -97,10 +107,10 @@ function ConversationList({ conversations, thread, busy, search, select, create 
       {matches.slice(start, end).map((item) => <button key={item.id} type="button" onClick={() => select(item.id)}
         className={`conversation-item ${thread?.id === item.id ? "selected" : ""}`}
         aria-current={thread?.id === item.id ? "true" : undefined} disabled={busy}>
-        <VisitorAvatar name={item.visitor} />
+        <VisitorAvatar name={localVisitor(item.visitor, locale)} />
         <span className="item-text">
-          <span className="item-meta"><strong>{item.visitor}</strong><time dateTime={item.updatedAt}>{shortDate(item.updatedAt, locale)}</time></span>
-          <span className="item-title">{item.title}</span>
+          <span className="item-meta"><strong>{localVisitor(item.visitor, locale)}</strong><time dateTime={item.updatedAt}>{shortDate(item.updatedAt, locale)}</time></span>
+          <span className="item-title">{localTitle(item.title, locale)}</span>
           {item.preview && item.preview !== item.title && <span className="item-preview">{item.preview}</span>}
           {item.archivedAt ? <span className="status-tag"><Archive size={13} aria-hidden="true" />{t("Archived", "Arquivada")}</span> : <StatusTag value={item.status} />}
         </span>
@@ -202,6 +212,15 @@ function EvidencePanel({ thread, message, index, pick, update, archive, openLibr
   const { t, locale } = useLanguage();
   const citations = message?.citations ?? [];
   const source = citations[index];
+  const groups = new Map<string, { source: Citation; messageId: string; index: number }[]>();
+  for (const reply of thread.messages.toReversed()) reply.citations.forEach((item, index) => {
+    const key = item.documentId ?? item.name;
+    const group = groups.get(key) ?? [];
+    const previous = group.findIndex(({ source }) => source.id === item.id);
+    if (previous < 0) group.push({ source: item, messageId: reply.id, index });
+    else if (reply.id === message?.id) group[previous] = { source: item, messageId: reply.id, index };
+    groups.set(key, group);
+  });
   const lastReply = thread.messages.findLast(({ role }) => role !== "visitor");
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { if (drawer && !dialog.current?.open) dialog.current?.showModal(); }, [drawer]);
@@ -212,7 +231,7 @@ function EvidencePanel({ thread, message, index, pick, update, archive, openLibr
     </div>
     <div className="client-profile">
       {drawer && <h3>{t("Customer", "Cliente")}</h3>}
-      <div className="client-identity"><VisitorAvatar name={thread.visitor} /><div><strong>{thread.visitor}</strong><p>{thread.title}</p></div></div>
+      <div className="client-identity"><VisitorAvatar name={localVisitor(thread.visitor, locale)} /><div><strong>{localVisitor(thread.visitor, locale)}</strong><p>{localTitle(thread.title, locale)}</p></div></div>
       <p><CalendarClock size={17} aria-hidden="true" /> {t("Last activity", "Última atividade")} <time dateTime={thread.updatedAt}>{shortDate(thread.updatedAt, locale)}</time></p>
       {demo && <p><UserRound size={17} aria-hidden="true" /> {t("Fictional customer", "Contato demonstrativo")}</p>}
     </div>
@@ -222,17 +241,24 @@ function EvidencePanel({ thread, message, index, pick, update, archive, openLibr
       </span></div>
       <div className="client-fact"><span>{t("Current status", "Estado atual")}</span><StatusTag value={thread.status} /></div>
       {lastReply && <div className="client-fact"><span>{t("Latest reply", "Última resposta")}</span>
-        <strong>{lastReply.role === "agent" ? agentName : t("Human operator", "Atendente humano")}</strong>
+        <strong>{lastReply.role === "agent" ? agentName : lastReply.operatorName || t("Human operator", "Atendente humano")}</strong>
       </div>}
     </div>
     <div className="evidence-content">
       <div className="section-line"><h3>{t("Relevant context", "Contexto relevante")}</h3>
-        <span className="count">{citations.length} {citations.length === 1 ? t("source", "fonte") : t("sources", "fontes")}</span></div>
-      {message && source ? <>
+        <span className="count">{groups.size} {groups.size === 1 ? t("source", "fonte") : t("sources", "fontes")}</span></div>
+      {!!groups.size && <><p className="evidence-note">{t("Sources cited in this conversation", "Fontes citadas ao longo do atendimento")}</p>
         <div className="source-list">
-          {citations.map((item, ordinal) => <SourceCard key={`${item.id}-${ordinal}`} source={item} active={index === ordinal}
-            onClick={() => pick({ messageId: message.id, index: ordinal })} />)}
-        </div>
+          {Array.from(groups, ([key, entries]) => entries.length === 1 ?
+            <SourceCard key={key} source={entries[0].source} active={source?.id === entries[0].source.id}
+              onClick={() => pick(entries[0])} /> :
+            <details key={key} open={entries.some((entry) => entry.source.id === source?.id) || undefined}>
+              <summary>{entries[0].source.name} <span className="count">{entries.length}</span></summary>
+              {entries.map((entry) => <SourceCard key={entry.source.id} source={entry.source}
+                active={source?.id === entry.source.id} onClick={() => pick(entry)} />)}
+            </details>)}
+        </div></>}
+      {message && source ? <>
         <figure className="quote" id="selected-evidence" aria-live="polite" tabIndex={-1}>
           <figcaption><FileText size={15} aria-hidden="true" /> {t("Evidence excerpt", "Trecho de referência")}</figcaption>
           <blockquote>{source.excerpt}</blockquote>
@@ -269,13 +295,15 @@ function EvidencePanel({ thread, message, index, pick, update, archive, openLibr
     <aside className="evidence-panel" aria-label={t("Conversation evidence", "Evidências da conversa")} id="conversation-evidence">{content}</aside>;
 }
 
-function Composer({ thread, busy, send, status }: Pick<InboxProps, "busy" | "send" | "status"> & { thread: Thread }) {
+function Composer({ thread, busy, send, status, demo }: Pick<InboxProps, "busy" | "send" | "status" | "demo"> & { thread: Thread }) {
   const { t } = useLanguage();
   const { enterSends } = usePreferences();
   const [draft, setDraft] = useState("");
   const [role, setRole] = useState<"auto" | "operator" | "visitor">("auto");
-  const operator = thread.status === "handling" && role !== "visitor";
-  const label = operator ? t("Reply as operator", "Responder como atendente") : t("Message as visitor", "Mensagem como visitante");
+  const realVisitor = !demo && thread.visitor === "Web visitor";
+  const operator = thread.status === "handling" && (realVisitor || role !== "visitor");
+  const label = operator ? t("Reply as operator", "Responder como atendente") :
+    demo ? t("Message as visitor", "Mensagem como visitante") : t("Test message as visitor", "Mensagem de teste como visitante");
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const value = draft.trim();
@@ -285,15 +313,16 @@ function Composer({ thread, busy, send, status }: Pick<InboxProps, "busy" | "sen
   }
   if (thread.archivedAt) return <div className="resolved-note"><Archive size={18} aria-hidden="true" /> {t("Archived conversation. Restore to return it to the inbox.", "Conversa arquivada. Restaure para devolvê-la à fila.")}</div>;
   if (thread.status === "resolved") return <div className="resolved-note"><CircleCheck size={18} aria-hidden="true" /> {t("Conversation resolved. Reopen it to send a reply.", "Conversa resolvida. Reabra para enviar uma resposta.")}</div>;
+  if (realVisitor && thread.status === "open") return <div className="resolved-note">{t("The agent is handling messages from this visitor.", "O agente está respondendo às mensagens deste visitante.")}</div>;
   return <form className="composer" onSubmit={submit} aria-busy={busy}>
     {thread.status === "waiting" && <div className="human-queue-banner"><span>{t("Waiting for an operator", "Aguardando um atendente")}</span>
       <button type="button" className="button secondary" onClick={() => status("handling")} disabled={busy}>{t("Take conversation", "Assumir conversa")}</button>
     </div>}
-    {thread.status === "handling" && <div className="role-controls" role="group" aria-label={t("Reply role", "Perfil de resposta")}>
+    {thread.status === "handling" && !realVisitor && <div className="role-controls" role="group" aria-label={t("Reply role", "Perfil de resposta")}>
       <button type="button" aria-pressed={operator} className={operator ? "selected" : ""} onClick={() => setRole("operator")}>{t("Operator", "Atendente")}</button>
       <button type="button" aria-pressed={!operator} className={!operator ? "selected" : ""} onClick={() => setRole("visitor")}>{t("Visitor", "Visitante")}</button>
     </div>}
-    <div className="compose-box">
+    {(!realVisitor || operator) && <div className="compose-box">
       <label className="sr-only" htmlFor="message">{label}</label>
       <textarea id="message" value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={1500} rows={2}
         onKeyDown={(event) => {
@@ -312,7 +341,7 @@ function Composer({ thread, busy, send, status }: Pick<InboxProps, "busy" | "sen
           </button>
         </span>
       </div>
-    </div>
+    </div>}
   </form>;
 }
 
@@ -330,7 +359,8 @@ InboxProps & { thread: Thread; back: () => void; contextOpen: boolean; setContex
   }, [thread.messages.length, pending]);
 
   const lastAnswer = thread.messages.findLast((item) => item.role === "agent");
-  const selectedMessage = thread.messages.find((item) => item.id === selection?.messageId) ?? lastAnswer;
+  const selectedMessage = thread.messages.find((item) => item.id === selection?.messageId) ??
+    thread.messages.findLast((item) => item.citations.length > 0);
   const active = selectedMessage ? { messageId: selectedMessage.id, index: selection?.messageId === selectedMessage.id ? selection.index : 0 } : undefined;
   const repeatedSource = lastAnswer?.citations.length === 1 && thread.messages.some((message) =>
     message.id !== lastAnswer.id && message.citations.some(({ id }) => id === lastAnswer.citations[0].id));
@@ -379,8 +409,8 @@ InboxProps & { thread: Thread; back: () => void; contextOpen: boolean; setContex
         <div className="thread-heading">
           <h2 id="conversation-title" tabIndex={-1}><button type="button" className="profile-button" onClick={(event) => openEvidence(event.currentTarget)}
             aria-expanded={contextOpen} aria-controls={contextOpen ? "conversation-evidence" : undefined}>
-            <VisitorAvatar name={thread.visitor} className="thread-avatar" /><span>{thread.visitor}</span>
-          </button></h2><p>{thread.title}</p>
+            <VisitorAvatar name={localVisitor(thread.visitor, locale)} className="thread-avatar" /><span>{localVisitor(thread.visitor, locale)}</span>
+          </button></h2><p>{localTitle(thread.title, locale)}</p>
         </div>
         <details className="thread-status-menu" ref={statusMenu}>
           <summary>{thread.archivedAt ? <span className="status-tag"><Archive size={13} aria-hidden="true" />{t("Archived", "Arquivada")}</span> :
@@ -399,6 +429,10 @@ InboxProps & { thread: Thread; back: () => void; contextOpen: boolean; setContex
           <PanelRight size={18} aria-hidden="true" />
         </button>
       </div>
+      {thread.events.some(({ type }) => type === "security_blocked" || type === "security_suspected") &&
+        <div className="thread-security"><ShieldAlert size={16} aria-hidden="true" />
+          {thread.events.some(({ type }) => type === "security_blocked") ? t("A protection rule blocked a message. See the activity history.", "Uma regra de proteção bloqueou uma mensagem. Consulte o histórico.") :
+            t("A message was marked for review. See the activity history.", "Uma mensagem foi sinalizada para revisão. Consulte o histórico.")}</div>}
       <div className="messages" ref={messageList} aria-label={t("Messages", "Mensagens")} onScroll={(event) => {
         const element = event.currentTarget;
         stickToBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight < 90;
@@ -412,7 +446,7 @@ InboxProps & { thread: Thread; back: () => void; contextOpen: boolean; setContex
           {!!prompts.length && <div className="prompt-list">{prompts.map((prompt) => <button type="button" key={prompt}
             onClick={() => void send(prompt, false)} disabled={busy}>{prompt}<ArrowUpRight size={14} aria-hidden="true" /></button>)}</div>}
         </div>}
-        {thread.messages.map((message) => <TranscriptMessage key={message.id} message={message} visitor={thread.visitor} agent={settings.name} profile={settings.profile}
+        {thread.messages.map((message) => <TranscriptMessage key={message.id} message={message} visitor={localVisitor(thread.visitor, locale)} agent={settings.name} profile={settings.profile}
           active={active} pick={(next, button) => openEvidence(button, next)} compact={repeatedSource && message.id === lastAnswer?.id}
           handoff={thread.status === "open" && (message.outcome !== "offered" || message.id === lastAnswer?.id) ? () => status("waiting") : undefined} busy={busy} />)}
         {pending && <>
@@ -423,7 +457,7 @@ InboxProps & { thread: Thread; back: () => void; contextOpen: boolean; setContex
           <div role="status" className="thread-working"><AgentAvatar />{pending.draft ? t("Streaming reply…", "Enviando resposta…") : t("Sending message…", "Enviando mensagem…")}</div>
         </>}
       </div></div>
-      <Composer thread={thread} busy={busy} send={send} status={status} />
+      <Composer thread={thread} busy={busy} send={send} status={status} demo={demo} />
     </section>
     {contextOpen && <EvidencePanel thread={thread} message={selectedMessage} index={active?.index ?? 0} pick={setSelection}
       update={status} archive={archive} openLibrary={openLibrary} busy={busy} agentName={settings.name} demo={demo} drawer={drawer} back={returnToThread} jumpToReply={jumpToReply} />}
@@ -462,12 +496,13 @@ export function Inbox(props: InboxProps) {
   }
   return <div className="inbox-grid" data-panel={thread ? panel : "list"} data-context={contextOpen && !drawer ? "open" : "closed"} ref={inbox}>
     <ConversationList {...props} select={(id) => openThread(() => select(id))} create={() => openThread(create)} />
-    {thread ? <ThreadView {...props} key={thread.id} thread={thread} back={openList}
+    {thread ? <ThreadView {...props} busy={busy || !!props.selecting} key={thread.id} thread={thread} back={openList}
       contextOpen={contextOpen} setContextOpen={setContextOpen} drawer={drawer} /> :
       <section className="inbox-empty">
         <span className="empty-icon"><MessageSquare size={24} aria-hidden="true" /></span><h2>{t("No conversation selected", "Nenhuma conversa selecionada")}</h2>
         <p>{t("Start a conversation to see how your agent uses the knowledge base.", "Inicie uma conversa para ver como o agente usa a base de conhecimento.")}</p>
         <button className="button primary" type="button" onClick={() => { void openThread(create); }} disabled={busy}><Plus size={17} aria-hidden="true" /> {t("Start a conversation", "Iniciar conversa")}</button>
       </section>}
+    {props.selecting && <p className="thread-load-status" role="status">{t("Loading conversation…", "Carregando conversa…")}</p>}
   </div>;
 }

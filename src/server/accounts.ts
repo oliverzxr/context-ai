@@ -7,7 +7,12 @@ const readProfile = `workspace_name AS "workspaceName", workspace_mark AS "works
   onboarding_steps AS "onboardingSteps"`;
 type Profile = Omit<WorkspaceAccount, "email">;
 
-export function privateWorkspace(db: Database, user: string) {
+export async function privateWorkspace(db: Database, user: string) {
+  const [profile] = await db.query<{ id: string | null; deleting: boolean }>(`
+    SELECT (SELECT id FROM contextai.workspaces WHERE owner_user_id = $1) AS id,
+      EXISTS (SELECT 1 FROM contextai.pending_account_deletions WHERE user_id = $1) AS deleting`, [user]);
+  if (profile.deleting) throw new AppError(409, "account_deleting", "Account deletion is pending. Return to your account settings to retry.");
+  if (profile.id) return profile.id;
   return db.transaction(async (query) => {
     await query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [user]);
     if ((await query("SELECT 1 FROM contextai.pending_account_deletions WHERE user_id = $1", [user])).length) {

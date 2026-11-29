@@ -8,6 +8,7 @@ import { config } from "@/server/config";
 import { extract } from "@/server/knowledge";
 import { demoEmbedding, retrieve } from "@/server/retrieval";
 import * as store from "@/server/store";
+import { openVisitor, requireVisitor, saveChannel, startConversation, visitorSnapshot } from "@/server/web-channel";
 
 let db: Database;
 const first = randomUUID();
@@ -86,6 +87,43 @@ describe("workspace persistence", () => {
     } finally { release(); await firstCall; }
     await expect(store.withAiLease(alice.query, a, async () => { throw new Error("provider rejected"); })).rejects.toThrow("provider rejected");
     await expect(store.withAiLease(alice.query, a, async () => 2)).resolves.toBe(2);
+  });
+
+  it("creates widget conversations lazily and replays a confirmed visitor request exactly once", async () => {
+    const workspace = randomUUID();
+    const origin = "http://localhost:3000";
+    await store.newWorkspace(db, workspace);
+    const before = await store.conversations(db.query, workspace);
+    const { id } = await saveChannel(db, workspace, false, { enabled: true, origins: [origin], accent: "blue" });
+    if (!id) throw new Error("Missing fixture channel");
+    const session = await openVisitor(db, id, origin);
+    const proof = `Bearer ${session.token}`;
+    const visitor = await requireVisitor(db, id, proof, origin, true);
+    expect(visitor.id).toBeNull();
+    expect(await store.conversations(db.query, workspace)).toHaveLength(before.length);
+    const threadId = await startConversation(db, visitor.channel, visitor.hash, origin);
+    const lease = randomUUID();
+    const requestId = randomUUID();
+    const message = "First synthetic widget question";
+    const leaseResult = await store.reserveWebTurn(db, workspace, threadId, lease, requestId, message);
+    expect(leaseResult.kind).toBe("new");
+    await expect(store.setStatus(db, workspace, threadId, "resolved")).rejects.toMatchObject({ code: "conversation_busy" });
+    await store.saveTurn(db, workspace, threadId, lease, message, true, "open", {
+      content: "A supported answer [1]", citations: [{ id: "sample", name: "internal.txt", page: null, excerpt: "Internal excerpt" }],
+      outcome: "grounded",
+    }, requestId);
+    const replay = await store.reserveWebTurn(db, workspace, threadId, randomUUID(), requestId, message);
+    if (replay.kind !== "existing") throw new Error("Duplicate visitor request accepted");
+    expect(replay.existing.messages).toHaveLength(2);
+    await expect(store.reserveWebTurn(db, workspace, threadId, randomUUID(), requestId, "Changed fixture")).rejects.toMatchObject({ code: "request_conflict" });
+    const body = await visitorSnapshot(db.query, visitor.channel, replay.existing);
+    expect(body.messages.at(-1)).toMatchObject({ content: "A supported answer" });
+    expect(JSON.stringify(body)).not.toMatch(/citations|internal\.txt|Internal excerpt/);
+    await store.setStatus(db, workspace, threadId, "resolved");
+    await expect(store.reserveWebTurn(db, workspace, threadId, randomUUID(), randomUUID(), message)).rejects.toMatchObject({ code: "conversation_resolved" });
+    await expect(requireVisitor(db, id, proof, "http://localhost:3001", false)).rejects.toMatchObject({ code: "web_session_required" });
+    await db.query("UPDATE contextai.web_visitors SET created_at=now() - interval '25 hours' WHERE workspace=$1", [workspace]);
+    await expect(requireVisitor(db, id, proof, origin, false)).rejects.toMatchObject({ code: "web_session_required" });
   });
 
   it("indexes a document with pgvector and scopes semantic retrieval to its workspace", async () => {

@@ -846,6 +846,15 @@ svg { flex: none; }
 .agent-provider-panel { padding: 14px; }
 .greeting-suggestions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .greeting-suggestions li { color: var(--accent); border: 1px solid var(--selection-line); border-radius: 7px; padding: 4px 8px; font-size: 13px; overflow-wrap: anywhere; }
+.thread-security { display: flex; align-items: center; gap: 7px; padding: 7px 12px; color: var(--waiting); background: var(--waiting-surface); font-size: 12px; }
+.thread-security svg { flex: none; }
+.thread-load-status { position: fixed; bottom: 16px; inset-inline-end: 16px; z-index: 8; padding: 7px 12px; color: var(--text); background: var(--raised); border: 1px solid var(--control); border-radius: 7px; }
+.evidence-note { color: var(--muted); font-size: 12px; margin-block: 6px 8px; }
+.web-integrations .agent-check { display: flex; align-items: center; }
+.web-integrations .agent-check input { width: auto; }
+.channel-status { color: var(--muted); font-size: 13px; font-weight: 650; }
+.channel-status[data-active="true"] { color: var(--success); }
+.embed-code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
 .playground-welcome { display: flex; align-items: flex-start; gap: 10px; }
 .playground-welcome small { display: block; color: var(--muted); }
 .agent-avatar-picker, .agent-suggestions { display: flex; flex-wrap: wrap; gap: 8px; }

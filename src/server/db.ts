@@ -4,6 +4,7 @@ import { Pool, type PoolClient, type PoolConfig } from "pg";
 import { config } from "./config";
 import { accountIsolation, schema } from "./schema";
 import { supabaseCA } from "./supabase-ca";
+import { measure } from "./timing";
 
 type Params = unknown[];
 export interface Query {
@@ -18,7 +19,7 @@ export interface Database {
 }
 
 function postgresQuery(client: Pool | PoolClient): Query {
-  return async <T>(statement: string, params?: Params) => (await client.query(statement, params)).rows as T[];
+  return async <T>(statement: string, params?: Params) => measure("sql", async () => (await client.query(statement, params)).rows as T[]);
 }
 
 export function postgresConnection(connectionString: string): PoolConfig {
@@ -39,11 +40,12 @@ export async function openDatabase(url?: string, directory = "memory://", accoun
     const database: Database = {
       query,
       async transaction(work) {
-        const client = await pool.connect();
+        const client = await measure("pool", () => pool.connect());
+        const run = postgresQuery(client);
         try {
-          await client.query("BEGIN");
-          const result = await work(postgresQuery(client));
-          await client.query("COMMIT");
+          await run("BEGIN");
+          const result = await work(run);
+          await run("COMMIT");
           return result;
         } catch (error) {
           await client.query("ROLLBACK").catch(() => {});
@@ -98,8 +100,7 @@ export async function openDatabase(url?: string, directory = "memory://", accoun
 export function scopedDatabase(db: Database, workspace: string): Database {
   function transaction<T>(work: (query: Query) => Promise<T>) {
     return db.transaction(async (query) => {
-      await query("SET LOCAL ROLE contextai_runtime");
-      await query("SELECT set_config('contextai.workspace', $1, true)", [workspace]);
+      await query("SELECT set_config('role', 'contextai_runtime', true), set_config('contextai.workspace', $1, true)", [workspace]);
       return work(query);
     });
   }

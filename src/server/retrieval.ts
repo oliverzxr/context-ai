@@ -1,4 +1,5 @@
 import { LIMITS } from "./config";
+import { measure } from "./timing";
 import type { Citation } from "@/lib/contracts";
 import type { Query } from "./db";
 import { safePassage } from "./knowledge";
@@ -53,8 +54,8 @@ export async function embeddings(values: string[], kind: "document" | "query", s
       },
     },
   };
-  const result = inputs.length === 1 ? [(await embed({ ...options, value: inputs[0] })).embedding] :
-    (await embedMany({ ...options, values: inputs })).embeddings;
+  const result = await measure("embedding", async () => inputs.length === 1 ? [(await embed({ ...options, value: inputs[0] })).embedding] :
+    (await embedMany({ ...options, values: inputs })).embeddings);
   if (result.length !== values.length || result.some((row) =>
     row.length !== LIMITS.dimensions || row.some((value) => !Number.isFinite(value)))) {
     throw new Error("Unexpected embedding dimensions.");
@@ -76,7 +77,7 @@ export async function retrieve(query: Query, workspace: string, question: string
   if (!indexed) return [];
   const [vector] = await embeddings([question], "query", signal, runtime);
   const rows = await query<Evidence>(`
-    SELECT c.id, d.name, c.page, c.content AS excerpt,
+    SELECT c.id, d.id AS "documentId", d.name, c.page, c.content AS excerpt,
       (1 - (c.embedding OPERATOR(extensions.<=>) $2::extensions.vector)) AS score
     FROM contextai.chunks c JOIN contextai.documents d
       ON d.workspace = c.workspace AND d.id = c.document

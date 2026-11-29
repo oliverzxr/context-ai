@@ -56,10 +56,26 @@ test("embeds a cited chat on another origin and delivers an Inbox operator reply
     await expect(chat.getByText(/I’m Nina, the support assistant/)).toHaveCount(0);
     await expect(chat.getByRole("button", { name: "Which returns are accepted?" })).toBeVisible();
     const message = chat.getByRole("textbox", { name: "Your message" });
+    const inboxBefore = (await (await page.request.get("/api/conversations")).json()).length;
+    expect((await (await page.request.get("/api/metrics")).json()).total).toBe(inboxBefore);
     await message.fill("Qual é o prazo de devolução?");
+    let release!: () => void;
+    const delayed = new Promise<void>((resolve) => { release = resolve; });
+    await site.route("**/api/web/*/message", async (route) => {
+      await delayed;
+      const saved = await route.fetch();
+      expect(saved.ok()).toBe(true);
+      await route.fulfill({ status: 502, json: { error: { code: "simulated_lost_response" } } });
+    }, { times: 1 });
     await chat.getByRole("button", { name: "Send", exact: true }).click();
-    await expect(chat.getByText("Returns & exchanges.md", { exact: true })).toBeVisible();
+    await expect(message).toHaveValue("");
+    await expect(chat.getByText("Qual é o prazo de devolução?", { exact: true })).toBeVisible();
+    await expect(chat.getByRole("status")).toContainText("Waiting for the assistant");
+    release();
+    await chat.getByRole("button", { name: "Retry message" }).click();
     await expect(chat.locator('article[data-role="agent"] > p').filter({ hasText: /30 dias/ })).toBeVisible();
+    await expect(chat.getByText("Returns & exchanges.md", { exact: true })).toHaveCount(0);
+    await expect(chat.getByText("Qual é o prazo de devolução?", { exact: true })).toHaveCount(1);
     await chat.getByRole("button", { name: "Talk to a person" }).click();
     await expect(chat.getByText("Waiting for an operator.")).toBeVisible();
     await nav.getByRole("button", { name: /^Inbox/ }).click();
@@ -74,9 +90,22 @@ test("embeds a cited chat on another origin and delivers an Inbox operator reply
     await expect(site.getByRole("button", { name: "Open support chat" })).toBeFocused();
     await site.getByRole("button", { name: "Open support chat" }).click();
     await expect(chat.getByText("I can help you with the return.")).toBeVisible();
+    if (process.env.CAPTURE_SCREENSHOTS === "1") await chat.locator(".chat").screenshot({ path: "docs/screenshots/widget.png", animations: "disabled" });
+    await thread.getByRole("button", { name: "Open customer panel" }).click();
+    await expect(page.getByRole("heading", { name: "Relevant context" })).toBeVisible();
+    await expect(page.getByRole("figure")).toContainText(/30 days/);
+    await page.getByRole("button", { name: "Mark resolved" }).click();
+    await expect(chat.getByRole("status")).toContainText("This conversation is closed.", { timeout: 9_000 });
+    await expect(message).not.toBeVisible();
+    await chat.getByRole("button", { name: "Start a new conversation" }).click();
+    await expect(message).toBeVisible();
+    await expect(chat.getByText("I can help you with the return.")).toHaveCount(0);
+    const prior = (await (await page.request.get("/api/conversations")).json()).find((row: { visitor: string }) => row.visitor === "Web visitor");
+    expect(prior.status).toBe("resolved");
 
     const another = await (await page.request.post(`/api/web/${channel.id}/session`, { data: { origin: external } })).json();
     expect(another.messages).toEqual([]);
+    expect((await (await page.request.get("/api/conversations")).json())).toHaveLength(inboxBefore + 1);
     const wrongOrigin = await page.request.get(`/api/web/${channel.id}/thread`, {
       headers: { Authorization: `Bearer ${another.token}`, "X-ContextAI-Parent": baseURL! },
     });

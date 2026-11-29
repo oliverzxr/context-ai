@@ -170,7 +170,8 @@ function EntryContent({ enabled, initial, updated }: { enabled: boolean; initial
                 onChange={(event) => setOtp(cleanCode(event.target.value))}
                 onPaste={(event) => { event.preventDefault(); setOtp(cleanCode(event.clipboardData.getData("text"))); }} /></label>}
             {(view === "login" || view === "signup" || view === "reset") &&
-              <PasswordField label={view === "reset" ? t("New password", "Nova senha") : t("Password", "Senha")} fresh={view !== "login"} />}
+              <PasswordField label={view === "reset" ? t("New password", "Nova senha") : t("Password", "Senha")} fresh={view !== "login"}
+                showRules={error !== t("Use at least 12 characters.", "Use pelo menos 12 caracteres.")} />}
             {error && <p className="import-error entry-feedback" role="alert">{error}</p>}
             {notice && <p className="connection-success entry-feedback" role="status">{notice}</p>}
             {showUpdated && <p className="connection-success entry-feedback" role="status">{t("Password updated. Sign in again.", "Senha atualizada. Entre novamente.")}</p>}

@@ -57,6 +57,7 @@ export function Integrations({ privatePreview = false }: { privatePreview?: bool
           <Link href="/demo" className="button secondary">{t("Open the demo workspace", "Abrir workspace demonstrativo")}</Link>
         </div> :
           <form className="ai-form workspace-profile-form" onSubmit={save}>
+            <p className="channel-status" data-active={channel.enabled} role="status">{channel.enabled ? t("Channel active", "Canal ativo") : t("Channel inactive", "Canal inativo")}</p>
             {privatePreview && <p className="agent-hint">{t("Local preview only. Sign in as the workspace owner to open the widget. Gemini uses the key saved in this workspace.",
               "Prévia local. Entre como proprietário do workspace para abrir o widget. O Gemini usa a chave salva neste workspace.")}</p>}
             <label className="agent-check"><input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
@@ -81,7 +82,7 @@ export function Integrations({ privatePreview = false }: { privatePreview?: bool
       <div className="provider-note web-instructions">
         {channel?.id && <p>{t("Public channel ID", "ID público do canal")} <code>{channel.id}</code></p>}
         {snippet ? <>
-          <label className="ai-form">{t("Embed code", "Código de incorporação")}<textarea rows={3} readOnly value={snippet} onFocus={(event) => event.currentTarget.select()} /></label>
+          <label className="ai-form">{t("Embed code", "Código de incorporação")}<textarea className="embed-code" rows={3} readOnly value={snippet} onFocus={(event) => event.currentTarget.select()} /></label>
           <button className="button secondary" type="button" onClick={async () => {
             try {
               await navigator.clipboard.writeText(snippet);

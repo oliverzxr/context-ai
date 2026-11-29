@@ -3,9 +3,10 @@ import type { Settings, Thread, WebChannel } from "@/lib/contracts";
 import { authConfig, config } from "./config";
 import { database, ensureAccountIsolation, scopedDatabase, type Database, type Query } from "./db";
 import { AppError } from "./errors";
-import { charge, createThread, settings, thread } from "./store";
+import { charge, chargeBatch, createThread, settings, thread } from "./store";
 import { verifiedAccount } from "./auth";
-import { accountProfile, privateWorkspace } from "./accounts";
+import { privateWorkspace } from "./accounts";
+import { measure } from "./timing";
 
 type Channel = Omit<WebChannel, "available" | "id"> & { workspace: string; id: string };
 const empty: WebChannel = { id: null, enabled: false, origins: [], accent: "blue", available: false };
@@ -29,7 +30,7 @@ export async function webAccess(request: Request) {
     const origin = new URL(env.origin);
     if ((request.headers.get("host") ?? new URL(request.url).host) !== origin.host ||
       request.headers.get("sec-fetch-site") === "cross-site") throw missingChannel();
-    const owner = await verifiedAccount();
+    const owner = await measure("auth", verifiedAccount);
     const connection = await database();
     await ensureAccountIsolation(connection);
     const workspace = await privateWorkspace(connection, owner.id);
@@ -103,10 +104,9 @@ export async function openVisitor(db: Database, id: string, origin: string, work
     }
     await query("DELETE FROM contextai.web_visitors WHERE channel = $1 AND created_at < now() - interval '24 hours'", [id]);
     const token = randomBytes(32).toString("base64url");
-    const created = await createThread(query, channel.workspace, "Web visitor", "Web conversation");
     await query("INSERT INTO contextai.web_visitors (token_hash, workspace, channel, conversation, origin) VALUES ($1, $2, $3, $4, $5)",
-      [hash(token), channel.workspace, id, created.id, origin]);
-    return { channel, token, conversation: created };
+      [hash(token), channel.workspace, id, null, origin]);
+    return { channel, token };
   });
 }
 
@@ -115,17 +115,42 @@ export async function requireVisitor(db: Database, id: string, authorization: st
   if (!tokenFormat.test(token) || !origin || !exactWebOrigin(origin)) throw missingSession();
   const hashed = hash(token);
   return db.transaction(async (query) => {
-    const channel = await activeChannel(query, id, workspace);
-    if (!channel.origins.includes(origin)) throw missingSession();
-    const [row] = await query<{ conversation: string }>(`SELECT conversation FROM contextai.web_visitors
-      WHERE token_hash = $1 AND workspace = $2 AND channel = $3 AND origin = $4 AND created_at >= now() - interval '24 hours'`,
-    [hashed, channel.workspace, id, origin]);
-    if (!row) throw missingSession();
+    const [row] = await query<Channel & { proof: boolean; conversation: string | null; version: string | null }>(`
+      SELECT ${fields}, v.token_hash IS NOT NULL AS proof, v.conversation, t.updated_at::text AS version
+      FROM contextai.web_channels c JOIN contextai.workspaces w ON w.id = c.workspace
+      LEFT JOIN contextai.web_visitors v ON v.workspace=c.workspace AND v.channel=c.id AND v.token_hash=$2
+        AND v.origin=$3 AND v.created_at >= now() - interval '24 hours'
+      LEFT JOIN contextai.conversations t ON t.workspace=c.workspace AND t.id=v.conversation
+      WHERE c.id=$1 AND c.enabled AND CASE WHEN $4::text IS NULL THEN w.owner_user_id IS NULL
+        ELSE w.owner_user_id IS NOT NULL AND w.id=$4 END
+        AND (NOT $5::boolean OR w.created_at >= now() - interval '7 days')`,
+    [id, hashed, origin, workspace ?? null, config().PUBLIC_DEMO === "true"]);
+    if (!row) throw missingChannel();
+    if (!row.proof || !row.origins.includes(origin)) throw missingSession();
     const kind = mutation ? "write" : "read";
-    if (!workspace) await charge(query, `web:global:${kind}`, mutation ? 120 : 500, 60);
-    await charge(query, `web:channel:${kind}:${workspace ?? id}`, mutation ? 18 : 180, 60);
-    await charge(query, `web:visitor:${kind}:${hashed}${workspace ? `:${workspace}` : ""}`, mutation ? 8 : 22, 60);
-    return { channel, id: row.conversation };
+    await chargeBatch(query, [
+      ...(!workspace ? [[`web:global:${kind}`, mutation ? 120 : 500, 60] as const] : []),
+      [`web:channel:${kind}:${workspace ?? id}`, mutation ? 18 : 180, 60],
+      [`web:visitor:${kind}:${hashed}${workspace ? `:${workspace}` : ""}`, mutation ? 8 : 22, 60],
+    ]);
+    const channel: Channel = { id: row.id, workspace: row.workspace, enabled: row.enabled, origins: row.origins, accent: row.accent };
+    return { channel, id: row.conversation, version: row.version, hash: hashed, origin };
+  });
+}
+
+export async function startConversation(db: Database, channel: Channel, proof: string, origin: string) {
+  return db.transaction(async (query) => {
+    // Recheck authorization after taking the lock. Disable and session creation serialize on the same channel row.
+    const active = await activeChannel(query, channel.id, privateWebPreview() ? channel.workspace : undefined, true);
+    if (!active.origins.includes(origin)) throw missingSession();
+    const [visitor] = await query<{ conversation: string | null }>(`
+      SELECT conversation FROM contextai.web_visitors WHERE workspace=$1 AND channel=$2 AND token_hash=$3
+        AND origin=$4 AND created_at >= now() - interval '24 hours' FOR UPDATE`, [channel.workspace, channel.id, proof, origin]);
+    if (!visitor) throw missingSession();
+    if (visitor.conversation) return visitor.conversation;
+    const created = await createThread(query, channel.workspace, "Web visitor", "Web conversation");
+    await query("UPDATE contextai.web_visitors SET conversation=$2 WHERE token_hash=$1", [proof, created.id]);
+    return created.id;
   });
 }
 
@@ -134,17 +159,15 @@ function visitorProfile(value: Settings, accent: WebChannel["accent"]) {
   return { name: value.name, locale: value.replyLanguage ?? "auto", company, avatar, welcome, introduce, suggestions, supportEmail, contactUrl, accent };
 }
 
-export async function visitorSnapshot(query: Query, channel: Channel, conversation: string | Thread) {
-  const [current, agent] = await Promise.all([
-    typeof conversation === "string" ? thread(query, channel.workspace, conversation) : conversation,
-    settings(query, channel.workspace),
-  ]);
+export async function visitorSnapshot(query: Query, channel: Channel, conversation: string | Thread | null, version?: string | null) {
+  const current = typeof conversation === "string" ? await thread(query, channel.workspace, conversation) : conversation;
+  const agent = await settings(query, channel.workspace, privateWebPreview());
   const profile = visitorProfile(agent, channel.accent);
-  if (!profile.company && privateWebPreview()) profile.company = (await accountProfile(query, channel.workspace))?.workspaceName;
   return {
-    profile, status: current.status, archived: !!current.archivedAt,
-    messages: current.messages.map(({ id, role, content, outcome, citations, operatorName }) => ({
-      id, role, content, outcome, operatorName, citations: citations.map(({ name, excerpt, page }) => ({ name, excerpt, page })),
+    profile, status: current?.status ?? "open", archived: !!current?.archivedAt, version: version ?? null,
+    messages: (current?.messages ?? []).map(({ id, role, content, outcome, operatorName, requestId }) => ({
+      id, role, content: role === "agent" ? content.replace(/\s*\[\d+\]/g, "").trim() : content,
+      outcome: outcome === "blocked" ? null : outcome, operatorName, requestId,
     })),
   };
 }

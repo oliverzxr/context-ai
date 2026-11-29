@@ -5,6 +5,7 @@ import { useId, useState } from "react";
 import { passwordIssue } from "@/lib/auth-policy";
 import { useLanguage } from "./language";
 
+export const accountChanges = "contextai:account-changed";
 export class AuthRequestError extends Error {
   constructor(code: string, public retryAfter = 0) { super(code); }
 }
@@ -17,6 +18,14 @@ export async function authRequest<T>(body?: object): Promise<T> {
   });
   const result = await response.json();
   if (!response.ok) throw new AuthRequestError(result.error?.code ?? "auth_unavailable", Number(response.headers.get("Retry-After")) || 0);
+  if (body && "action" in body && ["login", "confirm", "logout", "delete", "reset", "change_password"].includes(String(body.action)) &&
+      typeof BroadcastChannel !== "undefined") {
+    try {
+      const channel = new BroadcastChannel(accountChanges);
+      channel.postMessage("changed");
+      channel.close();
+    } catch { /* The API still rejects stale workspace scopes when the browser disables broadcasts. */ }
+  }
   return result;
 }
 
@@ -66,7 +75,7 @@ export function usePasswordIssue() {
   };
 }
 
-export function PasswordField({ label, name = "password", fresh = false }: { label: string; name?: string; fresh?: boolean }) {
+export function PasswordField({ label, name = "password", fresh = false, showRules = true }: { label: string; name?: string; fresh?: boolean; showRules?: boolean }) {
   const { t } = useLanguage();
   const id = useId();
   const [visible, setVisible] = useState(false);
@@ -74,12 +83,12 @@ export function PasswordField({ label, name = "password", fresh = false }: { lab
     <label htmlFor={id}>{label}</label>
     <div className="password-input">
       <input id={id} name={name} type={visible ? "text" : "password"} required
-        autoComplete={fresh ? "new-password" : "current-password"} aria-describedby={fresh ? id + "-rules" : undefined} />
+        autoComplete={fresh ? "new-password" : "current-password"} aria-describedby={fresh && showRules ? id + "-rules" : undefined} />
       <button className="icon-button" type="button" aria-pressed={visible}
         aria-label={t("Show password", "Mostrar senha")} onClick={() => setVisible(!visible)}>
         {visible ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}
       </button>
     </div>
-    {fresh && <small id={id + "-rules"}>{t("Use at least 12 characters.", "Use pelo menos 12 caracteres.")}</small>}
+    {fresh && showRules && <small id={id + "-rules"}>{t("Use at least 12 characters.", "Use pelo menos 12 caracteres.")}</small>}
   </div>;
 }

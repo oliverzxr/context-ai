@@ -8,6 +8,8 @@ test("localizes the workspace and browses the seeded conversation queue", async 
   await expect(page.locator("html")).toHaveAttribute("lang", "pt-BR");
   await expect(page.getByRole("heading", { name: "Configurações", exact: true })).toBeVisible();
   await page.reload();
+  await expect(page.getByRole("heading", { name: "Configurações", exact: true })).toBeVisible();
+  await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: /^Inbox/ }).click();
 
   await expect(page.getByText("Modo demonstração", { exact: true })).toBeVisible();
   await expect(page.getByText("1–6 de 12 conversas")).toBeVisible();
