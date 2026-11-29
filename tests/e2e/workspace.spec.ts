@@ -103,7 +103,7 @@ test("persists settings and keeps a knowledge gap open when auto handoff is disa
   await page.getByRole("button", { name: "Agent settings" }).click();
   await page.getByLabel("Agent name").fill("Juniper");
   await page.getByLabel("Reply instructions").fill("Use short sentences.");
-  await page.getByLabel("When evidence is missing").selectOption("message");
+  await page.getByLabel("When the agent can’t answer").selectOption("message");
   await page.getByRole("button", { name: "Save settings" }).click();
   await expect(page.getByText("Agent settings saved.")).toBeVisible();
   await page.reload();

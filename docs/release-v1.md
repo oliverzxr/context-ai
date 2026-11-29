@@ -24,11 +24,17 @@ O link para recrutadores é a demonstração fictícia. A candidata acrescenta c
 - [ ] Para publicar o widget fictício, validar a política de incorporação, a revogação de sessões e as cotas em HTTPS. Adotar limites e controles de abuso verificados antes de qualquer canal externo com Gemini.
 - [ ] Conferir a demonstração e os links do README. Atualizar metadados do repositório, versão do pacote, tag e release após aprovação.
 
+## Rodada de validação local
+
+Lint, typecheck e build de produção passaram. O Vitest aprovou 25 testes. O Playwright aprovou 25 testes da demonstração, incluindo o widget em uma segunda origem, e quatro testes de autenticação com um servidor de Auth simulado. O teste Gemini ao vivo ficou fora desta rodada.
+
+A avaliação Python passou nos 12 casos com dados fictícios, mantendo os indicadores operacionais iguais. No Supabase de homologação, PostgreSQL 17, pgvector e RLS foram verificados após as migrações. A consulta de configuração do Auth retornou e-mail habilitado e confirmação automática desabilitada. O teste de recuperação com envio real de OTP após a correção e a rodada de GitHub Actions no novo checkpoint ainda estão pendentes.
+
 ## Limites e operação
 
 A demonstração é anônima, fictícia e usa respostas extrativas. O produto privado oferece um workspace por conta. Times, OAuth do Google, automações externas e faturamento estão fora da candidata. O banco aplica RLS ao papel de acesso privado, além da associação servidor–conta. A aplicação conserva um papel privilegiado para migração, provisionamento e exclusão, portanto o acesso às credenciais de infraestrutura continua sensível.
 
-A exclusão remove os dados ativos em cascata e solicita a remoção da conta pelo Supabase. Backups seguem a retenção do serviço. Uma falha remota pode exigir nova tentativa em **Conta**, com o workspace já indisponível. As heurísticas de ingestão dão proteção parcial contra instruções embutidas. Cobertura e validade de citações não medem precisão factual.
+A exclusão remove os dados ativos em cascata e solicita a remoção da conta pelo Supabase. Backups seguem a retenção do serviço. Uma falha remota pode exigir nova tentativa em **Configurações → Minha conta**, com o workspace já indisponível. Após alterar a senha, o aplicativo encerra a sessão local e solicita revogação global; tokens de acesso já emitidos podem continuar válidos até expirarem conforme a configuração do Supabase. As heurísticas de ingestão dão proteção parcial contra instruções embutidas. Cobertura e validade de citações não medem precisão factual.
 
 As mutações do navegador verificam a origem. O servidor valida entradas e limita uploads a 2 MB, 25 páginas e 48 passagens. Consultas usam parâmetros, e textos de usuários e fontes são renderizados como texto. As rotas de autenticação têm limites por destinatário e por instância. As cotas de Gemini são por workspace privado, e uma conversa só pode ter uma resposta em andamento. O cadastro aberto ainda exige validação de abuso e do fluxo de sessão contra a infraestrutura real.
 

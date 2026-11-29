@@ -4,6 +4,8 @@
 
 - Entrada bilíngue com caminho direto para a demonstração.
 - Supabase Auth com verificação de e-mail, recuperação, sessão, exclusão e workspace privado.
+- Recuperação em duas etapas, com nova tentativa de senha após verificar o código, contagem regressiva de reenvio e alteração de senha autenticada.
+- Perfil e segurança dentro de Configurações, progresso persistido do onboarding e prévia de boas-vindas do agente.
 - BYOK Gemini por workspace, dica mascarada e guia integrado.
 - Arquivamento e restauração de conversas resolvidas com histórico preservado.
 - Insights no fuso do navegador, importação mais compacta e sugestões no Playground.

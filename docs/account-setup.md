@@ -15,7 +15,7 @@ STAGING_DATABASE_URL="postgresql://postgres.PROJECT_REF:SENHA_CODIFICADA@POOLER:
 
 - Copie a URL do projeto no painel **Connect**. Use o identificador técnico do projeto que aparece no host.
 - Em **Project Settings → API Keys**, copie a chave **Publishable** (`sb_publishable_…`) e a **Secret** (`sb_secret_…`) do mesmo projeto. A chave Secret fica no servidor e permite concluir a exclusão de conta.
-- Em **Connect → Transaction pooler → URI**, copie o host e usuário fornecidos pelo painel. Substitua o marcador de senha pela senha do banco. Codifique caracteres reservados da senha na URI, como `@` em `%40`, `#` em `%23` e `%` em `%25`.
+- Em **Connect → Transaction pooler → URI**, copie o host e usuário fornecidos pelo painel. Substitua o marcador inteiro, incluindo os colchetes, pela senha do banco. Codifique os caracteres reservados da senha uma vez na URI, como `@` em `%40`, `#` em `%23` e `%` em `%25`.
 - Em **Authentication → URL Configuration → Site URL**, use `http://localhost:3220` no projeto de homologação. A demonstração local continua em `http://localhost:3216`.
 
 ```sh
@@ -33,7 +33,7 @@ A primeira etapa valida o formato das variáveis e a correspondência do projeto
 Os passos a seguir descrevem as variáveis internas da aplicação e a configuração para outras instalações. O comando local acima mapeia essas variáveis no processo de homologação.
 
 1. Para validar a candidata, use um projeto Supabase Free separado da demonstração publicada. Em **Authentication → Sign In / Providers → Email**, habilite cadastro com e-mail e senha e ative **Confirm email**. Mantenha a instância em homologação até concluir os testes de entrega.
-2. Em **Authentication → URL Configuration**, configure **Site URL** com a origem em teste. Exemplos são `http://localhost:3000` e `https://preview.example.com`. Use a mesma origem sem barra final em `CONTEXTAI_AUTH_ORIGIN`. A aplicação verifica o host e o cabeçalho Origin, quando presente.
+2. Em **Authentication → URL Configuration**, configure **Site URL** com a origem local em teste, por exemplo `http://localhost:3220`. Use a mesma origem sem barra final em `CONTEXTAI_AUTH_ORIGIN`. Nesta candidata, as APIs de conta só são habilitadas em loopback e permanecem desativadas na Vercel.
 3. Em **Authentication → Email Templates**, inclua o código `{{ .Token }}` nos templates **Confirm signup** e **Reset password**. Peça ao destinatário que cole o código na aplicação. Para o ambiente de homologação, habilite a confirmação e valide que um código usado ou expirado é recusado.
 
    ```html
@@ -45,6 +45,15 @@ Os passos a seguir descrevem as variáveis internas da aplicação e a configura
 5. Para PostgreSQL nativo, abra **Connect → Transaction pooler** e configure `DATABASE_URL` na porta 6543 com TLS. A conexão precisa inicializar o schema `contextai` e poder criar ou assumir o papel `contextai_runtime`. Em homologação, verifique primeiro se a conexão usada pelo servidor pode executar essa migração. A configuração atual mantém `contextai` fora dos schemas expostos no Data API.
 6. Ajuste `CONTEXTAI_AUTH_ENABLED=true` só na instância de homologação. Para desenvolvimento local com Supabase CLI, habilite `auth.email.enable_confirmations` e use o Mailpit local para copiar os códigos. Em projeto hospedado, o SMTP padrão envia apenas para membros do projeto e tem limite baixo. Para usuários externos, configure **Authentication → SMTP Settings** com um serviço e domínio já autorizados para envio, dentro de uma cota gratuita. Teste cadastro e recuperação com um endereço externo antes de abrir o cadastro. [Templates do Supabase](https://supabase.com/docs/guides/auth/auth-email-templates) · [SMTP e limites](https://supabase.com/docs/guides/auth/auth-smtp) · [Teste de fluxos](https://supabase.com/docs/guides/auth/testing-auth-flows)
 
+### Revalidação manual da recuperação
+
+1. Abra **Esqueceu a senha?** numa janela privada. Solicite um código para uma conta de teste já confirmada, aguarde o e-mail e digite o código mais recente. Confira que o reenvio só fica disponível quando o contador termina.
+2. Insira a senha atual. A interface deve pedir uma senha diferente. Na mesma tela, use uma nova senha em até cinco minutos, sem solicitar outro e-mail. A tentativa deve retornar ao login. Confirme que a senha nova funciona e a antiga falha.
+3. Repita com um código incorreto e, separadamente, deixe expirar os cinco minutos depois de verificar um código. O Supabase pode retornar `otp_expired` tanto para um código incorreto quanto para um vencido ou usado. O ContextAI distingue esse erro da expiração da sua própria autorização de recuperação.
+4. Em **Configurações → Minha conta**, valide a alteração autenticada com a senha atual, logout, persistência do perfil e, em uma conta descartável, exclusão. Use uma segunda conta confirmada para validar isolamento de documentos e conversas.
+
+O contador usa o intervalo local de 60 segundos e o cabeçalho `Retry-After` das respostas de limitação. Se **Authentication → Rate Limits** indicar um intervalo de envio maior, ajuste `CONTEXTAI_AUTH_EMAIL_COOLDOWN_SECONDS` para o mesmo valor e reinicie a homologação. As cotas do provedor e do SMTP também se aplicam. A verificação do OTP cria uma autorização de uso único de cinco minutos. A sessão do Supabase fica criptografada no banco e o navegador recebe somente a prova opaca em um cookie HttpOnly. [Limites do Supabase Auth](https://supabase.com/docs/guides/auth/rate-limits) · [Códigos de erro](https://supabase.com/docs/guides/auth/debugging/error-codes)
+
 ## Gemini
 
 1. Mantenha `CONTEXTAI_ACCOUNT_BYOK=false` no ambiente público até validar autenticação, isolamento, migração e exclusão com duas contas de teste.
@@ -52,7 +61,7 @@ Os passos a seguir descrevem as variáveis internas da aplicação e a configura
 3. Configure `CONTEXTAI_ACCOUNT_BYOK=true` na instância de homologação. Use uma conta verificada, acesse **Agente**, selecione um modelo e insira a sua chave Gemini. Em **Dados**, importe uma política fictícia e valide uma resposta citada no **Playground**. Remova a chave e confirme que outra conta continua sem credencial e sem acesso ao documento.
 4. Use um projeto Google AI Studio elegível ao plano gratuito, com faturamento desativado. A disponibilidade e as cotas variam por projeto. O usuário administra e revoga sua chave no Google. [Google AI Studio](https://aistudio.google.com/api-keys) · [Cotas da API](https://ai.google.dev/gemini-api/docs/rate-limits)
 
-Para Vercel, configure os valores na seção **Project Settings → Environment Variables** do ambiente de homologação. A demonstração publicada continua em `PUBLIC_DEMO=true`, com contas e BYOK desativados. Uma instância pública de contas exige uma origem HTTPS canônica e PostgreSQL nativo. O modo privado nunca usa `GOOGLE_GENERATIVE_AI_API_KEY`. Essa variável existe apenas para o modo Gemini local legado.
+A demonstração publicada usa `PUBLIC_DEMO=true` e mantém contas e BYOK desativados. O modo privado usa somente a credencial do workspace. `GOOGLE_GENERATIVE_AI_API_KEY` existe para o modo Gemini local legado.
 
 ## Antes de abrir ao público
 
