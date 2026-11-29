@@ -2,7 +2,35 @@
 
 [README em português](../README.md) · [English README](../README.en.md)
 
+## Homologação local isolada
+
+Para usar o projeto **context-ai-staging** sem reconfigurar as prévias existentes, acrescente apenas estas quatro variáveis ao `.env.local` ignorado pelo Git. Os nomes com prefixo `STAGING_` são lidos exclusivamente pelo comando de homologação.
+
+```dotenv
+STAGING_SUPABASE_URL=https://PROJECT_REF.supabase.co
+STAGING_SUPABASE_PUBLISHABLE_KEY=
+STAGING_SUPABASE_SECRET_KEY=
+STAGING_DATABASE_URL="postgresql://postgres.PROJECT_REF:SENHA_CODIFICADA@POOLER:6543/postgres?sslmode=verify-full"
+```
+
+- Copie a URL do projeto no painel **Connect**. Use o identificador técnico do projeto que aparece no host.
+- Em **Project Settings → API Keys**, copie a chave **Publishable** (`sb_publishable_…`) e a **Secret** (`sb_secret_…`) do mesmo projeto. A chave Secret fica no servidor e permite concluir a exclusão de conta.
+- Em **Connect → Transaction pooler → URI**, copie o host e usuário fornecidos pelo painel. Substitua o marcador de senha pela senha do banco. Codifique caracteres reservados da senha na URI, como `@` em `%40`, `#` em `%23` e `%` em `%25`.
+- Em **Authentication → URL Configuration → Site URL**, use `http://localhost:3220` no projeto de homologação. A demonstração local continua em `http://localhost:3216`.
+
+```sh
+npm run start:staging -- --check
+npm run start:staging -- --build
+npm run start:staging
+```
+
+A primeira etapa valida o formato das variáveis e a correspondência do projeto entre a URL e o pooler, sem enviar requisições. O build vai para `.data/staging-build`. O servidor de homologação abre em [localhost:3220](http://localhost:3220), com banco e nomes de cookies separados. O comando ativa Auth e mantém Gemini, BYOK e o canal incorporável desativados nesse processo. Assim, a homologação de contas independe de chaves Gemini e de novas variáveis SMTP no Next.js.
+
+**Data API desativada.** O SDK usa Supabase Auth para sessões e contas. A aplicação acessa dados por SQL através do pooler, com TLS e RLS no PostgreSQL. A Data API pode continuar desligada. A primeira operação de banco inicializa o schema da aplicação, a extensão `vector` e as políticas. Valide a migração, o recebimento dos códigos e o isolamento de duas contas contra o projeto de homologação. [Acesso direto ao banco](https://supabase.com/docs/guides/database/secure-data) · [Transaction pooler](https://supabase.com/docs/guides/database/connecting-to-postgres)
+
 ## Supabase Auth
+
+Os passos a seguir descrevem as variáveis internas da aplicação e a configuração para outras instalações. O comando local acima mapeia essas variáveis no processo de homologação.
 
 1. Para validar a candidata, use um projeto Supabase Free separado da demonstração publicada. Em **Authentication → Sign In / Providers → Email**, habilite cadastro com e-mail e senha e ative **Confirm email**. Mantenha a instância em homologação até concluir os testes de entrega.
 2. Em **Authentication → URL Configuration**, configure **Site URL** com a origem em teste. Exemplos são `http://localhost:3000` e `https://preview.example.com`. Use a mesma origem sem barra final em `CONTEXTAI_AUTH_ORIGIN`. A aplicação verifica o host e o cabeçalho Origin, quando presente.

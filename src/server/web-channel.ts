@@ -13,7 +13,8 @@ const hash = (value: string) => createHash("sha256").update(value).digest("hex")
 
 export function webDemoAllowed() {
   const env = config();
-  return env.AI_MODE === "demo" && (env.PUBLIC_DEMO !== "true" || process.env.CONTEXTAI_WEB_DEMO_ENABLED === "true");
+  return process.env.CONTEXTAI_STAGING !== "true" && env.AI_MODE === "demo" &&
+    (env.PUBLIC_DEMO !== "true" || process.env.CONTEXTAI_WEB_DEMO_ENABLED === "true");
 }
 
 export function exactWebOrigin(origin: string) {

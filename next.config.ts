@@ -1,6 +1,10 @@
 import type { NextConfig } from "next";
 
 const config: NextConfig = {
+  ...(process.env.CONTEXTAI_STAGING === "true" && {
+    distDir: ".data/staging-build",
+    typescript: { tsconfigPath: "tsconfig.staging.json" },
+  }),
   poweredByHeader: false,
   serverExternalPackages: ["@electric-sql/pglite", "@electric-sql/pglite-pgvector", "@napi-rs/canvas", "pdf-parse", "pdfjs-dist"],
   outputFileTracingIncludes: {

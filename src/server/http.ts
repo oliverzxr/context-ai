@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { accountProfile, privateWorkspace, updateAccountProfile } from "./accounts";
 import { accountAction, handleAccountAction, requireAuthConfig, verifiedAccount } from "./auth";
+import { workspaceCookieName } from "./auth-cookies";
 import { agentAvatars, detailLevels, fallbackModes, geminiModels, replyLanguages, supportStatuses, tones, workspaceMarks, type Message, type PlaygroundRun, type StreamEvent, type Workspace } from "@/lib/contracts";
 import { answer } from "./answer";
 import { contextualQuery, conversationalReply, extractiveQuery, hasSecret, replyLocale, unsafePassage } from "./conversation";
@@ -16,7 +17,6 @@ import { configuredEmbeddingModel, demoRuntime, googleRuntime, vectorSpace, type
 import * as store from "./store";
 import * as webChannel from "./web-channel";
 
-const sessionCookie = "contextai_session";
 const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
 const sessionId = (token: string) => createHash("sha256").update(token).digest("hex");
 const string = (max: number) => z.string().trim().min(1).max(max);
@@ -106,7 +106,7 @@ async function readJson<T>(request: NextRequest, schema: z.ZodType<T>): Promise<
 }
 
 async function session(db: Database, request: NextRequest) {
-  const token = request.cookies.get(sessionCookie)?.value;
+  const token = request.cookies.get(workspaceCookieName())?.value;
   if (!token || !tokenPattern.test(token)) return null;
   const id = sessionId(token);
   const [row] = await db.query<{ id: string }>(`
@@ -132,7 +132,7 @@ async function workspaceResponse(db: Database, request: NextRequest, workspace: 
     ai: await credentials.connection(db.query, workspace, accountByok),
     account: email ? { email, ...await accountProfile(db.query, workspace) } : undefined };
   const response = json(result);
-  if (token) response.cookies.set(sessionCookie, token, {
+  if (token) response.cookies.set(workspaceCookieName(), token, {
     httpOnly: true, sameSite: "lax", secure: request.nextUrl.protocol === "https:" || process.env.VERCEL === "1",
     path: "/", maxAge: config().PUBLIC_DEMO === "true" ? 604_800 : 2_592_000,
   });
