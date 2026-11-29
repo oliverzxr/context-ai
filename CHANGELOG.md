@@ -1,0 +1,15 @@
+# Changelog
+
+## Em preparação · v1.0.0
+
+- Entrada bilíngue com caminho direto para a demonstração.
+- Supabase Auth com verificação de e-mail, recuperação, sessão, exclusão e workspace privado.
+- BYOK Gemini por workspace, dica mascarada e guia integrado.
+- Arquivamento e restauração de conversas resolvidas com histórico preservado.
+- Insights no fuso do navegador, importação mais compacta e sugestões no Playground.
+- CI com verificação de banco nativo e suítes de navegador para demonstração e contas.
+
+## 0.1.0
+
+- Inbox, documentos PDF/TXT/Markdown, RAG com citações, encaminhamento humano e Insights.
+- Demonstração anônima fictícia, modos Gemini locais e avaliação reproduzível em Python.

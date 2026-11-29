@@ -1,0 +1,32 @@
+# Proposta de release v1.0.0
+
+**Título sugerido** · ContextAI v1.0.0 — Atendimento assistido com evidências
+
+**Descrição** · Um inbox de suporte que cita passagens da base de conhecimento, encaminha perguntas para atendimento humano, registra transições e separa experimentos dos indicadores operacionais.
+
+O link para recrutadores é a demonstração fictícia. A candidata acrescenta contas privadas, autenticação Supabase e Gemini BYOK controlado por configuração. A entrega de e-mail e a ativação pública das contas dependem de validação em homologação.
+
+## Metadados GitHub propostos
+
+| Campo | Valor |
+| --- | --- |
+| Descrição | Evidence-first support inbox with document RAG, Gemini BYOK, human handoff, and isolated evaluations. |
+| Website | [context-ai-flax.vercel.app](https://context-ai-flax.vercel.app) |
+| Tópicos | `nextjs` · `typescript` · `react` · `python` · `rag` · `gemini-api` · `artificial-intelligence` · `conversational-ai` · `postgresql` · `pgvector` · `supabase` · `customer-support` · `playwright` |
+
+## Critérios de publicação
+
+- [ ] Aprovar a candidata e decidir se a v1 abre somente a demonstração ou também as contas privadas.
+- [ ] Executar o GitHub Actions no commit candidato com PostgreSQL nativo e pgvector.
+- [ ] Em projeto separado, confirmar migração e papel RLS no Supabase. Testar isolamento entre duas contas em HTTPS, inclusive documentos, embeddings, conversas, configurações e credenciais.
+- [ ] Confirmar e-mail de cadastro e recuperação com SMTP autorizado no plano gratuito. Testar expiração e repetição de código, logout, sessão expirada e exclusão. Esta etapa é necessária para publicar contas.
+- [ ] Para habilitar o BYOK público, repetir conexão, troca e remoção com chaves de teste de dois workspaces. Manter a flag desligada enquanto a validação da infraestrutura estiver pendente.
+- [ ] Conferir a demonstração e os links do README. Atualizar metadados do repositório, versão do pacote, tag e release após aprovação.
+
+## Limites e operação
+
+A demonstração é anônima, fictícia e usa respostas extrativas. O produto privado oferece um workspace por conta. Times, OAuth do Google, automações externas e faturamento estão fora da candidata. O banco aplica RLS ao papel de acesso privado, além da associação servidor–conta. A aplicação conserva um papel privilegiado para migração, provisionamento e exclusão, portanto o acesso às credenciais de infraestrutura continua sensível.
+
+A exclusão remove os dados ativos em cascata e solicita a remoção da conta pelo Supabase. Backups seguem a retenção do serviço. Uma falha remota pode exigir nova tentativa em **Conta**, com o workspace já indisponível. As heurísticas de ingestão dão proteção parcial contra instruções embutidas. Cobertura e validade de citações não medem precisão factual.
+
+As mutações do navegador verificam a origem. O servidor valida entradas e limita uploads a 2 MB, 25 páginas e 48 passagens. Consultas usam parâmetros, e textos de usuários e fontes são renderizados como texto. As rotas de autenticação têm limites por destinatário e por instância. As cotas de Gemini são por workspace privado, e uma conversa só pode ter uma resposta em andamento. O cadastro aberto ainda exige validação de abuso e do fluxo de sessão contra a infraestrutura real.

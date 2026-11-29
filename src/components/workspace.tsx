@@ -219,10 +219,13 @@ function WorkspaceContent() {
   const mode = workspace?.mode;
   const demo = mode === "demo";
   const viewInfo = navigation[view];
-  const conversations = workspace?.conversations.filter((item) => !item.archivedAt) ?? [];
+  const conversations = workspace?.conversations ?? [];
+  const activeCount = conversations.filter(({ archivedAt }) => !archivedAt).length;
   const waiting = conversations.filter((item) => item.status === "waiting").length;
   const resolved = conversations.filter((item) => item.status === "resolved").length;
-  const workspaceName = workspace?.account?.workspaceName ?? (demo ? "Fieldwork Supply" : t("Support workspace", "Workspace de atendimento"));
+  const accountName = workspace?.account?.workspaceName;
+  const workspaceName = accountName === "My workspace" ? t("My workspace", "Meu workspace") :
+    accountName ?? (demo ? "Fieldwork Supply" : t("Support workspace", "Workspace de atendimento"));
   return <div className="app-shell" data-view={view} data-density={preferences.compact ? "compact" : "comfortable"} data-rail={railCollapsed ? "compact" : "full"}>
     <a className="skip-link" href="#main">{t("Skip to content", "Ir para o conteúdo")}</a>
     <aside className="sidebar">
@@ -255,7 +258,7 @@ function WorkspaceContent() {
           return <button type="button" key={key} className={view === key ? "selected" : ""} aria-current={view === key ? "page" : undefined}
             title={t(title[0], title[1])}
             onClick={() => navigate(key)} disabled={busy || !workspace}><Icon size={20} aria-hidden="true" /><span className="nav-label">{t(title[0], title[1])}</span>
-            {key === "inbox" && conversations.length > 0 && <span className="nav-count">{conversations.length}</span>}
+            {key === "inbox" && activeCount > 0 && <span className="nav-count">{activeCount}</span>}
           </button>;
         })}
       </nav>
@@ -329,7 +332,7 @@ function WorkspaceContent() {
                 const name = new FormData(event.currentTarget).get("workspaceName");
                 if (typeof name === "string" && name.trim()) void updateProfile({ workspaceName: name.trim() });
               }}>
-                <label>{t("Workspace name", "Nome do workspace")}<input name="workspaceName" defaultValue={workspace.account.workspaceName} required maxLength={48} /></label>
+                <label>{t("Workspace name", "Nome do workspace")}<input name="workspaceName" defaultValue={workspaceName} required maxLength={48} /></label>
                 <div className="ai-actions"><button className="button primary" disabled={busy}>{t("Save workspace", "Salvar workspace")}</button>
                   {workspace.account.onboardingHidden && <button className="button secondary" type="button" disabled={busy} onClick={async () => {
                     if (await updateProfile({ onboardingHidden: false })) navigate("inbox", false);

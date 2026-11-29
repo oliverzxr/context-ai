@@ -161,6 +161,16 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'contextai_runtime') THEN
     CREATE ROLE contextai_runtime NOLOGIN NOINHERIT NOBYPASSRLS;
   END IF;
+  IF EXISTS (
+    SELECT 1 FROM pg_roles r WHERE r.rolname = 'contextai_runtime' AND (
+      r.rolsuper OR r.rolbypassrls OR r.rolcanlogin OR
+      EXISTS (SELECT 1 FROM pg_auth_members m WHERE m.member = r.oid) OR
+      EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON c.relnamespace = n.oid
+        WHERE c.relowner = r.oid AND n.nspname = 'contextai')
+    )
+  ) THEN
+    RAISE EXCEPTION 'The ContextAI account runtime role must be unprivileged';
+  END IF;
   IF NOT pg_has_role(current_user, 'contextai_runtime', 'MEMBER') THEN
     EXECUTE format('GRANT contextai_runtime TO %I', current_user);
   END IF;

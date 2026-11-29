@@ -1,6 +1,6 @@
 # ContextAI HTTP API
 
-All paths are relative to the application origin. JSON requests use `Content-Type: application/json`. Call `GET /api/workspace` first and retain the returned HTTP-only cookie. The cookie identifies a private browser workspace and is required for every other endpoint. API clients should reuse the same cookie jar across calls.
+All paths are relative to the application origin. JSON requests use `Content-Type: application/json`. For the demonstration, call `GET /api/workspace` first and retain its anonymous HTTP-only cookie. For verified accounts, use the same workspace endpoints under `/api/private/` with the Supabase session cookie. The server resolves workspace scope from the verified account. No client-supplied workspace ID is accepted.
 
 | Method | Path | Input | Success |
 | --- | --- | --- | --- |
@@ -11,18 +11,21 @@ All paths are relative to the application origin. JSON requests use `Content-Typ
 | POST | `/api/conversations/{id}/reply` | `{"content":"..."}` | NDJSON stream. Open threads receive an agent reply. Threads waiting for or receiving human support persist only the visitor message. |
 | POST | `/api/conversations/{id}/operator-reply` | `{"content":"..."}` | Updated thread. Accepts a thread in human support or claims a waiting thread before saving the reply. |
 | PATCH | `/api/conversations/{id}/status` | `{"status":"waiting"}` | Updated thread. Also accepts `open`, `handling`, and `resolved` according to the transition rules. |
+| PATCH | `/api/conversations/{id}/archive` | `{"archived":true}` | Archives a resolved conversation. Set `false` to restore. Repeating the same request preserves a single transition event. |
 | GET | `/api/documents` | — | Indexed document records, including passage counts. |
 | POST | `/api/documents` | Multipart part `file` | `201` with the indexed document. |
 | GET | `/api/documents/{id}` | — | Document metadata and indexed passages with page numbers where available. |
 | DELETE | `/api/documents/{id}` | — | `204`. Removes the document and its indexed passages from future retrieval. |
 | GET | `/api/settings` | — | Current agent settings. |
 | PUT | `/api/settings` | `{"name":"Milo","instructions":"Be concise.","autoHandoff":true}` | Saved settings. Optional fields are `tone` (`concise`, `friendly`, `formal`) and `replyLanguage` (`auto`, `pt-BR`, `en-US`). |
-| GET | `/api/metrics` | — | Status totals, counts by answer outcome, and seven daily message counts in UTC. |
+| GET | `/api/metrics` | Optional `timeZone` query parameter | Status totals, counts by answer outcome, and seven calendar days in the selected IANA time zone. Defaults to UTC. |
 | POST | `/api/playground` | `{"content":"..."}` with optional `settings` draft and up to four `history` messages | Answer, citations, retrieved evidence, simulated handoff, model IDs, and elapsed milliseconds. Adds no support records. |
 
 Conversation and document IDs are UUIDs. Message roles are `visitor`, `agent`, or `operator`. Agent outcomes are `grounded` or `insufficient`. Each citation has an `id`, `name`, nullable `page`, and `excerpt`. In saved text, a marker such as `[1]` refers to the first entry in that message’s citation array.
 
-In local Gemini modes, unlock the cookie session with `POST /api/ai/unlock` and the local owner token before making other requests. BYOK accepts `PUT /api/ai/credential` with a Gemini model and replacement key, and `DELETE /api/ai/credential` removes the saved key. `POST /api/ai/test` tests both models. These endpoints return connection metadata. `POST /api/documents/reindex` updates passages whose embedding space differs from the active configuration.
+In local Gemini modes, unlock the cookie session with `POST /api/ai/unlock` and the local owner token. Verified accounts use the private prefix without a local token. BYOK accepts `PUT /api/ai/credential` with a Gemini model and replacement key, and `DELETE /api/ai/credential` removes the saved key. `POST /api/ai/test` tests generation and embeddings. Connection metadata contains a masked suffix for new or replaced keys. `POST /api/documents/reindex` updates passages whose embedding space differs from the active configuration.
+
+With accounts enabled, `POST /api/auth` accepts the actions `signup`, `login`, `confirm`, `resend`, `recover`, `reset`, `logout` and `delete`. Signup and login use email and password. Verification uses an email and one-time code. Reset also accepts the new password. Deletion requires the email as `confirmation` and the current password. `GET /api/auth/account` returns the verified email. `PATCH /api/private/profile` accepts `workspaceName` or `onboardingHidden`.
 
 ## Streaming replies
 
