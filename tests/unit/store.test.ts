@@ -68,6 +68,26 @@ describe("workspace persistence", () => {
     expect(update).not.toHaveBeenCalled();
   });
 
+  it("serializes provider calls in a workspace without blocking another workspace", async () => {
+    const a = await privateWorkspace(db, randomUUID());
+    const b = await privateWorkspace(db, randomUUID());
+    const alice = scopedDatabase(db, a);
+    const bob = scopedDatabase(db, b);
+    let release!: () => void;
+    let started!: () => void;
+    const entered = new Promise<void>((resolve) => { started = resolve; });
+    const firstCall = store.withAiLease(alice.query, a, async () => {
+      await new Promise<void>((resolve) => { release = resolve; started(); });
+    });
+    await entered;
+    try {
+      await expect(store.withAiLease(alice.query, a, async () => 0)).rejects.toMatchObject({ code: "workspace_ai_busy" });
+      await expect(store.withAiLease(bob.query, b, async () => 1)).resolves.toBe(1);
+    } finally { release(); await firstCall; }
+    await expect(store.withAiLease(alice.query, a, async () => { throw new Error("provider rejected"); })).rejects.toThrow("provider rejected");
+    await expect(store.withAiLease(alice.query, a, async () => 2)).resolves.toBe(2);
+  });
+
   it("indexes a document with pgvector and scopes semantic retrieval to its workspace", async () => {
     const document = await extract(new File(["The alpine lantern uses two CR123A batteries."], "Lantern.txt"));
     const vectors = document.passages.map(({ content }) => demoEmbedding(content));

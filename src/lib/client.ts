@@ -12,6 +12,8 @@ const errorsPt: Record<string, string> = {
   body_too_large: "O conteúdo excede o tamanho permitido.",
   conversation_archived: "Restaure a conversa antes de alterar a situação.",
   conversation_busy: "Já há uma resposta em andamento. Tente novamente em instantes.",
+  web_preview_origin: "Use uma origem localhost com o mesmo protocolo para a prévia privada.",
+  workspace_ai_busy: "Já há uma operação de IA no workspace. Aguarde a conclusão e tente novamente.",
   conversation_resolved: "Reabra a conversa antes de responder.",
   credential_required: "Conecte o Gemini em configurações do agente.",
   credential_unreadable: "Não foi possível ler a chave salva. Substitua-a nas configurações do agente.",

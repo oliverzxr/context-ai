@@ -2,7 +2,7 @@
 
 import { Eye, EyeOff } from "lucide-react";
 import { useId, useState } from "react";
-import { passwordMaxBytes } from "@/lib/auth-policy";
+import { passwordIssue } from "@/lib/auth-policy";
 import { useLanguage } from "./language";
 
 export class AuthRequestError extends Error {
@@ -57,6 +57,15 @@ export function useAuthErrors() {
   };
 }
 
+export function usePasswordIssue() {
+  const { t } = useLanguage();
+  return (value: unknown) => {
+    const issue = passwordIssue(typeof value === "string" ? value : "");
+    if (issue === "tooShort") return t("Use at least 12 characters.", "Use pelo menos 12 caracteres.");
+    if (issue === "tooLong") return t("This password is too long. Choose a shorter password.", "A senha é longa demais. Escolha uma senha mais curta.");
+  };
+}
+
 export function PasswordField({ label, name = "password", fresh = false }: { label: string; name?: string; fresh?: boolean }) {
   const { t } = useLanguage();
   const id = useId();
@@ -64,13 +73,13 @@ export function PasswordField({ label, name = "password", fresh = false }: { lab
   return <div className="password-field">
     <label htmlFor={id}>{label}</label>
     <div className="password-input">
-      <input id={id} name={name} type={visible ? "text" : "password"} required maxLength={passwordMaxBytes}
+      <input id={id} name={name} type={visible ? "text" : "password"} required
         autoComplete={fresh ? "new-password" : "current-password"} aria-describedby={fresh ? id + "-rules" : undefined} />
       <button className="icon-button" type="button" aria-pressed={visible}
         aria-label={t("Show password", "Mostrar senha")} onClick={() => setVisible(!visible)}>
         {visible ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}
       </button>
     </div>
-    {fresh && <small id={id + "-rules"}>{t("Use at least 12 characters and at most 72 bytes.", "Use pelo menos 12 caracteres e no máximo 72 bytes.")}</small>}
+    {fresh && <small id={id + "-rules"}>{t("Use at least 12 characters.", "Use pelo menos 12 caracteres.")}</small>}
   </div>;
 }

@@ -169,7 +169,7 @@ function TranscriptMessage({ message, visitor, agent, profile, active, pick, com
       <span className="speaker-avatar operator-avatar"><Headphones size={17} aria-hidden="true" /></span>}
     <div className="message-inner">
       <div className="message-meta">
-        <strong>{isVisitor ? visitor : isAgent ? agent : t("Human operator", "Atendente humano")}</strong>
+        <strong>{isVisitor ? visitor : isAgent ? agent : message.operatorName || t("Human operator", "Atendente humano")}</strong>
         {isAgent && <span className="agent-label">{t("AI agent", "Agente IA")}</span>}
         {!isVisitor && !isAgent && <span className="agent-label human-label">{t("Human", "Humano")}</span>}
         {message.createdAt && <time dateTime={message.createdAt}>{time(message.createdAt, locale)}</time>}

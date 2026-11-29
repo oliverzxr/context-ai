@@ -32,7 +32,8 @@
     const headers = { "X-ContextAI-Parent": parentOrigin };
     if (token) headers.Authorization = `Bearer ${token}`;
     if (data) headers["Content-Type"] = "application/json";
-    const response = await fetch(prefix + action, { credentials: "omit", cache: "no-store", headers,
+    const credentials = document.documentElement.dataset.privatePreview === "true" ? "same-origin" : "omit";
+    const response = await fetch(prefix + action, { credentials, cache: "no-store", headers,
       method: data ? "POST" : "GET", body: data ? JSON.stringify(data) : undefined });
     if (!response.ok) {
       const failure = new Error("Chat request failed.");
@@ -77,7 +78,7 @@
       const card = text("article", "", "message");
       card.dataset.role = message.role;
       card.append(text("div", message.role === "visitor" ? t("You", "Você") :
-        message.role === "operator" ? t("Human operator", "Atendente") : profile.name, "speaker"),
+        message.role === "operator" ? message.operatorName || t("Human operator", "Atendente") : profile.name, "speaker"),
       text("p", message.content));
       for (const citation of message.citations) {
         const details = document.createElement("details");

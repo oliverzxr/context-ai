@@ -4,7 +4,7 @@ import {
   MessageSquare, Plus, RefreshCw, Search, Trash2, Upload, X,
 } from "lucide-react";
 import { replyLanguages, suggestionLimit, suggestionMaxLength, tones, validSuggestions, type AiConnection, type DocumentRecord, type IndexedDocument, type Metrics, type Mode, type Settings } from "@/lib/contracts";
-import { Brand, initials, shortDate, StatusTag } from "./ui";
+import { AgentAvatar, Brand, initials, shortDate, StatusTag, SupportContacts } from "./ui";
 import { api } from "@/lib/client";
 import { useLanguage } from "./language";
 import { ConnectionPanel } from "./ai";
@@ -22,9 +22,9 @@ function documentSize(bytes: number) {
   return `${new Intl.NumberFormat("en", { maximumFractionDigits: 1 }).format(bytes / 1024)} KB`;
 }
 
-export function Library({ documents, upload, remove, busy, reindex, generative, canImport, openAgent }: {
+export function Library({ documents, upload, remove, busy, reindex, generative, canImport, providerDisabled, openAgent }: {
   documents: DocumentRecord[]; upload: (file: File) => Promise<boolean>; remove: (id: string) => void; busy: boolean;
-  reindex: () => void; generative: boolean; canImport: boolean; openAgent: () => void;
+  reindex: () => void; generative: boolean; canImport: boolean; providerDisabled?: boolean; openAgent: () => void;
 }) {
   const { t, locale } = useLanguage();
   const input = useRef<HTMLInputElement>(null);
@@ -82,11 +82,11 @@ export function Library({ documents, upload, remove, busy, reindex, generative, 
         <div className="source-overview-header">
           <h2>{t("Sources by format", "Fontes por formato")}</h2>
           <div className="ai-actions">
-            {generative && !!documents.length && <button className="button secondary" type="button" onClick={reindex} disabled={busy || !!indexing}>
+            {generative && canImport && !!documents.length && <button className="button secondary" type="button" onClick={reindex} disabled={busy || !!indexing}>
               <RefreshCw size={16} aria-hidden="true" /> {t("Reindex passages", "Reindexar passagens")}
             </button>}
             {canImport ? <button className="button primary" type="button" onClick={() => input.current?.click()} disabled={busy || !!indexing}><Upload size={16} aria-hidden="true" /> {t("Import document", "Importar documento")}</button> :
-              <button className="button secondary" type="button" onClick={openAgent}>{t("Go to Agent settings", "Abrir configurações do agente")}</button>}
+              !providerDisabled && <button className="button secondary" type="button" onClick={openAgent}>{t("Configure Gemini", "Configurar Gemini")}</button>}
           </div>
         </div>
         <ul className="source-shelf">
@@ -135,7 +135,10 @@ export function Library({ documents, upload, remove, busy, reindex, generative, 
         })}</tbody>
       </table> : <div className="view-empty"><span className="empty-icon"><FileText size={23} aria-hidden="true" /></span>
         <h3>{documents.length ? t("No matching documents", "Nenhum documento encontrado") : t("No documents yet", "Nenhum documento ainda")}</h3>
-        <p>{documents.length ? t("Try a different name or file format.", "Tente outro nome ou formato.") : t("Import a policy, product guide, or FAQ to give your agent evidence.", "Importe uma política, um guia ou um FAQ para ajudar o agente a responder.")}</p></div>}
+        <p>{documents.length ? t("Try a different name or file format.", "Tente outro nome ou formato.") :
+          providerDisabled ? t("Document indexing is unavailable while Gemini is disabled on this instance.", "A indexação está indisponível enquanto o Gemini estiver desativado nesta instância.") :
+            !canImport ? t("Connect your Gemini key to import and index documents.", "Conecte sua chave do Gemini para importar e indexar documentos.") :
+              t("Import a policy, product guide, or FAQ to give your agent evidence.", "Importe uma política, um guia ou um FAQ para ajudar o agente a responder.")}</p></div>}
     </section>
     {canImport && <aside className="import-bay" aria-labelledby="import-title">
       <h2 id="import-title">{t("Add a source", "Adicionar fonte")}</h2>
@@ -197,19 +200,23 @@ export function Library({ documents, upload, remove, busy, reindex, generative, 
   </div>;
 }
 
-export function AgentSettings({ initial, mode, busy, save, connection, updateConnection, workspaceName }: {
+export function AgentSettings({ initial, mode, busy, save, connection, updateConnection, workspaceName, initialTab = "identity" }: {
   initial: Settings; mode: Mode; busy: boolean; save: (settings: Settings) => Promise<boolean>;
-  connection: AiConnection; updateConnection: (value: AiConnection) => void; workspaceName: string;
+  connection: AiConnection; updateConnection: (value: AiConnection) => void; workspaceName: string; initialTab?: "identity" | "provider";
 }) {
   const { t, locale } = useLanguage();
   const demo = mode === "demo";
   const [settings, change] = useState(initial);
+  const [baseline, setBaseline] = useState(initial);
   const [saving, setSaving] = useState(false);
+  const [tab, setTab] = useState<"identity" | "style" | "handoff" | "provider">(initialTab);
+  const tabList = useRef<HTMLDivElement>(null);
+  const [contactError, setContactError] = useState("");
   const nextSuggestion = useRef(initial.profile?.suggestions?.length ?? 0);
   const [suggestions, setSuggestions] = useState(() => (initial.profile?.suggestions ?? []).map((value, id) => ({ id, value })));
   const [invalidSuggestions, setInvalidSuggestions] = useState(false);
-  const dirty = JSON.stringify(settings) !== JSON.stringify(initial) ||
-    JSON.stringify(suggestions.map(({ value }) => value)) !== JSON.stringify(initial.profile?.suggestions ?? []);
+  const dirty = JSON.stringify(settings) !== JSON.stringify(baseline) ||
+    JSON.stringify(suggestions.map(({ value }) => value)) !== JSON.stringify(baseline.profile?.suggestions ?? []);
   const profile = settings.profile ?? {};
   const edit = (patch: Partial<NonNullable<Settings["profile"]>>) =>
     change((current) => ({ ...current, profile: { ...current.profile, ...patch } }));
@@ -222,18 +229,40 @@ export function AgentSettings({ initial, mode, busy, save, connection, updateCon
   const preview = profile.welcome?.trim() || (profile.introduce ? introduction + " " : "") +
     (previewLocale === "pt-BR" ? "Olá! Como posso ajudar?" : "Hi! How can I help?");
   const sections = [
-    ["agent-identity", t("Identity", "Identidade")], ["agent-style", t("Behavior", "Comportamento")],
-    ["agent-handoff", t("Human support", "Atendimento humano")], ["agent-provider", t("AI provider", "Provedor de IA")],
-  ];
+    ["identity", t("Identity", "Identidade")], ["style", t("Behavior", "Comportamento")],
+    ["handoff", t("Human support", "Atendimento humano")], ["provider", t("AI provider", "Provedor de IA")],
+  ] as const;
   async function submit(event: FormEvent) {
     event.preventDefault();
     const questions = suggestions.map(({ value }) => value.trim());
     if (!validSuggestions(questions)) {
       setInvalidSuggestions(true);
+      setTab("identity");
+      requestAnimationFrame(() => document.querySelector<HTMLInputElement>(".agent-suggestions input")?.focus());
       return;
     }
+    const contact = profile.contactUrl?.trim() || "";
+    const email = profile.supportEmail?.trim() || "";
+    const url = URL.parse(contact);
+    if ((contact && (url?.protocol !== "https:" || url.username || url.password)) ||
+        (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
+      setContactError(t("Use a valid support email and an HTTPS contact link.", "Informe um e-mail válido e um link de contato HTTPS."));
+      setTab("handoff");
+      requestAnimationFrame(() => document.getElementById("agent-contact-error")?.focus());
+      return;
+    }
+    setContactError("");
     setSaving(true);
-    try { await save({ ...settings, profile: { ...profile, suggestions: questions } }); }
+    const normalized = { ...settings, name: settings.name.trim(), autoHandoff: fallback === "automatic",
+      instructions: settings.instructions.trim(), profile: { ...profile, company: profile.company?.trim(), welcome: profile.welcome?.trim(),
+        fallbackMessage: profile.fallbackMessage?.trim(), supportEmail: email, contactUrl: contact, suggestions: questions } };
+    try {
+      if (await save(normalized)) {
+        change(normalized);
+        setBaseline(normalized);
+        setSuggestions((items) => items.map((item, index) => ({ ...item, value: questions[index] })));
+      }
+    }
     finally { setSaving(false); }
   }
   const avatars = [
@@ -241,13 +270,24 @@ export function AgentSettings({ initial, mode, busy, save, connection, updateCon
     { key: "message", label: t("Chat bubble", "Balão de chat"), graphic: <MessageSquare size={20} aria-hidden="true" /> },
     { key: "initials", label: t("Use initials", "Usar iniciais"), graphic: <span aria-hidden="true">{initials(displayName)}</span> },
   ] as const;
-  return <div className="settings-layout">
+  return <div className="settings-layout agent-layout" data-agent-tab={tab}>
     <section className="settings-panel" aria-labelledby="agent-behavior">
       <div className="view-heading agent-view-heading"><Brand /><div><h2 id="agent-behavior">{t("Agent identity and behavior", "Identidade e comportamento")}</h2>
         <p>{t("Configure the agent that replies to visitors.", "Configure o agente que responde aos visitantes.")}</p></div></div>
       <div className="agent-toolbar">
-        <nav aria-label={t("Agent settings sections", "Seções do agente")}>{sections.map(([id, label]) => <a className="library-link" key={id} href={`#${id}`}>{label}</a>)}</nav>
-        <div className="settings-actions">
+        <div className="agent-tabs" ref={tabList} role="tablist" aria-label={t("Agent settings sections", "Seções do agente")}>{sections.map(([id, label], index) =>
+          <button type="button" role="tab" key={id} id={`agent-tab-${id}`} aria-selected={tab === id}
+            aria-controls={`agent-panel-${id}`} tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)}
+            onKeyDown={(event) => {
+              const last = sections.length - 1;
+              const next = event.key === "Home" ? 0 : event.key === "End" ? last :
+                event.key === "ArrowRight" ? (index + 1) % sections.length : event.key === "ArrowLeft" ? (index + last) % sections.length : -1;
+              if (next < 0) return;
+              event.preventDefault();
+              setTab(sections[next][0]);
+              tabList.current?.querySelectorAll("button")[next].focus();
+            }}>{label}</button>)}</div>
+        <div className="settings-actions" hidden={tab === "provider" && !dirty}>
           <span>{dirty ? t("Unsaved changes", "Alterações não salvas") : t("Changes saved", "Alterações salvas")}</span>
           <button className="button primary" type="submit" form="agent-form" disabled={!dirty || !settings.name.trim() || busy || saving || !connection.unlocked}>
             {saving ? <LoaderCircle size={16} className="spin" aria-hidden="true" /> : <Check size={16} aria-hidden="true" />}
@@ -255,8 +295,9 @@ export function AgentSettings({ initial, mode, busy, save, connection, updateCon
           </button>
         </div>
       </div>
-      <form id="agent-form" className="settings-form" onSubmit={submit} aria-busy={saving}>
-        <fieldset className="agent-section" id="agent-identity"><legend>{t("Identity", "Identidade")}</legend>
+      <form id="agent-form" className="settings-form" hidden={tab === "provider"} onSubmit={submit} aria-busy={saving} noValidate>
+        <div className="agent-panel" id="agent-panel-identity" role="tabpanel" aria-labelledby="agent-tab-identity" hidden={tab !== "identity"}>
+        <fieldset className="agent-section"><legend className="sr-only">{t("Identity", "Identidade")}</legend>
           <div className="agent-options">
             <label className="field">{t("Agent name", "Nome do agente")}
               <input maxLength={32} required value={settings.name} readOnly={saving} onChange={(event) => change({ ...settings, name: event.target.value })} /></label>
@@ -298,7 +339,9 @@ export function AgentSettings({ initial, mode, busy, save, connection, updateCon
             {invalidSuggestions && <p className="import-error" role="alert">{t("Each question must be unique, filled in and at most 100 characters.", "Preencha perguntas diferentes entre si, com até 100 caracteres cada.")}</p>}
           </fieldset>
         </fieldset>
-        <fieldset className="agent-section" id="agent-style"><legend>{t("Behavior", "Comportamento")}</legend>
+        </div>
+        <div className="agent-panel" id="agent-panel-style" role="tabpanel" aria-labelledby="agent-tab-style" hidden={tab !== "style"}>
+        <fieldset className="agent-section"><legend className="sr-only">{t("Behavior", "Comportamento")}</legend>
           <div className="agent-options">
           {!demo && <>
           <div className="field"><label htmlFor="agent-tone">{t("Reply tone", "Tom das respostas")}</label>
@@ -324,7 +367,9 @@ export function AgentSettings({ initial, mode, busy, save, connection, updateCon
           <p id="instructions-help">{demo ? t("Saved instructions apply when a generative provider is enabled. Demo replies quote matching passages.", "As instruções se aplicam quando um provedor de IA generativa está ativo. A demonstração cita trechos da base.") :
             t("Set tone, language, or format. The agent must still cite the knowledge base.", "Defina tom, idioma ou formato. O agente continua citando a base de conhecimento.")}</p></div>
         </fieldset>
-        <fieldset className="agent-section" id="agent-handoff"><legend>{t("Human support", "Atendimento humano")}</legend>
+        </div>
+        <div className="agent-panel" id="agent-panel-handoff" role="tabpanel" aria-labelledby="agent-tab-handoff" hidden={tab !== "handoff"}>
+        <fieldset className="agent-section"><legend className="sr-only">{t("Human support", "Atendimento humano")}</legend>
           <label className="field">{t("When the agent can’t answer", "Quando o agente não souber responder")}<select value={fallback}
             onChange={(event) => edit({ fallback: event.target.value as typeof profile.fallback })}>
             <option value="automatic">{t("Send to human automatically", "Encaminhar automaticamente")}</option>
@@ -336,28 +381,33 @@ export function AgentSettings({ initial, mode, busy, save, connection, updateCon
               t("The visitor receives a reply and can ask another question or request human support.", "O visitante recebe uma resposta e pode fazer outra pergunta ou pedir atendimento humano.")}</p>
           <label className="field">{t("Optional reply", "Mensagem opcional")}<textarea value={profile.fallbackMessage ?? ""} rows={2} maxLength={400}
             placeholder={t("I couldn’t find an answer to that question.", "Não encontrei uma resposta para essa pergunta.")} onChange={(event) => edit({ fallbackMessage: event.target.value })} /></label>
-          <details className="agent-contact" open={!!(profile.supportEmail || profile.contactUrl) || undefined}>
+          <details className="agent-contact" open={!!(profile.supportEmail || profile.contactUrl || contactError) || undefined}>
             <summary>{t("Alternative contact options", "Opções de contato alternativo")}</summary>
             <p className="agent-hint">{t("Visitors can use these options when the agent cannot answer.", "O visitante pode usar esses contatos quando o agente não souber responder.")}</p>
             <div className="agent-options">
               <label className="field">{t("Support email", "E-mail de suporte")}<input type="email" value={profile.supportEmail ?? ""} placeholder="suporte@example.com" maxLength={160} onChange={(event) => edit({ supportEmail: event.target.value })} /></label>
               <label className="field">{t("Contact link (HTTPS)", "Link de contato (HTTPS)")}<input type="url" value={profile.contactUrl ?? ""} placeholder="https://example.com/contact" maxLength={350} onChange={(event) => edit({ contactUrl: event.target.value })} /></label>
             </div>
+            {contactError && <p className="import-error" id="agent-contact-error" role="alert" tabIndex={-1}>{contactError}</p>}
           </details>
         </fieldset>
+        </div>
       </form>
+      <div className="agent-panel agent-provider-panel" id="agent-panel-provider" role="tabpanel" aria-labelledby="agent-tab-provider" hidden={tab !== "provider"}>
+        <ConnectionPanel mode={mode} connection={connection} update={updateConnection} />
+      </div>
     </section>
-    <div className="settings-secondary">
-      <section id="agent-provider"><ConnectionPanel mode={mode} connection={connection} update={updateConnection} /></section>
-      <section className="handoff-preview" aria-labelledby="greeting-preview">
+    {(tab === "identity" || tab === "handoff") && <div className="settings-secondary">
+      {tab === "identity" && <section className="handoff-preview" aria-labelledby="greeting-preview">
         <h2 id="greeting-preview">{t("Chat preview", "Prévia do chat")}</h2>
         <div className="greeting-preview">
-          <span className="avatar-choice">{avatars.find(({ key }) => key === (profile.avatar ?? "spark"))?.graphic}</span>
+          <AgentAvatar name={displayName} avatar={profile.avatar} />
           <div><strong>{displayName}</strong><small>{company}</small></div>
         </div>
         <p className="bubble" lang={profile.welcome?.trim() ? undefined : previewLocale}>{preview}</p>
-      </section>
-      <section className="handoff-preview" aria-labelledby="preview-heading">
+        {suggestions.some(({ value }) => value.trim()) && <ul className="greeting-suggestions">{suggestions.filter(({ value }) => value.trim()).map(({ id, value }) => <li key={id}>{value}</li>)}</ul>}
+      </section>}
+      {tab === "handoff" && <section className="handoff-preview" aria-labelledby="preview-heading">
         <h2 id="preview-heading">{t("Handoff preview", "Prévia do encaminhamento")}</h2><p>{t("See how your draft handles a question with no matching evidence.", "Veja o que acontece quando uma pergunta não encontra evidência na base.")}</p>
         <div className="preview-flow" role="status">
           <Brand /><div><strong>{settings.name.trim() || t("Support agent", "Agente de atendimento")}</strong><span>{t("No evidence found", "Nenhuma evidência encontrada")}</span></div>
@@ -366,8 +416,11 @@ export function AgentSettings({ initial, mode, busy, save, connection, updateCon
         <p>{fallback === "automatic" ? t("The conversation moves to the human queue.", "A conversa entra na fila de atendimento humano.") :
           fallback === "offer" ? t("The conversation stays open until the visitor accepts.", "A conversa fica aberta até o visitante aceitar.") :
             t("The conversation stays open for a follow-up.", "A conversa fica aberta para uma nova mensagem.")}</p>
-      </section>
-    </div>
+        {profile.fallbackMessage?.trim() && <p className="bubble">{profile.fallbackMessage}</p>}
+        <SupportContacts email={/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(profile.supportEmail ?? "") ? profile.supportEmail : undefined}
+          url={URL.parse(profile.contactUrl ?? "")?.protocol === "https:" ? profile.contactUrl : undefined} />
+      </section>}
+    </div>}
   </div>;
 }
 

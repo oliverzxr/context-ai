@@ -3,7 +3,7 @@ import { createServerClient } from "@supabase/ssr";
 import { createClient, type AuthError } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 import { z } from "zod";
-import { meetsPasswordPolicy, otpPattern, passwordMaxBytes } from "@/lib/auth-policy";
+import { passwordIssue, otpPattern, passwordMaxBytes } from "@/lib/auth-policy";
 import { purgeAccountData } from "./accounts";
 import { authCookieOptions } from "./auth-cookies";
 import { completeRecovery, grantRecovery, recoveryLifetime } from "./auth-recovery";
@@ -52,7 +52,9 @@ export async function verifiedAccount() {
 
 const email = z.email().max(254).trim().toLowerCase();
 const password = z.string().min(1).max(passwordMaxBytes).refine((value) => Buffer.byteLength(value) <= passwordMaxBytes);
-const newPassword = z.string().refine(meetsPasswordPolicy, "Use at least 12 characters and no more than 72 bytes.");
+const newPassword = z.string()
+  .refine((value) => passwordIssue(value) !== "tooShort", "Use at least 12 characters.")
+  .refine((value) => passwordIssue(value) !== "tooLong", "Choose a shorter password.");
 const code = z.string().regex(otpPattern);
 export const accountAction = z.discriminatedUnion("action", [
   z.object({ action: z.literal("login"), email, password }).strict(),

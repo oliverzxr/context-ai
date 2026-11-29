@@ -109,6 +109,7 @@ auth.listen(3212, "localhost");
 await once(auth, "listening");
 const next = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "--hostname", "localhost", "--port", "3211"], {
   env: { ...process.env, CONTEXTAI_AUTH_ENABLED: "true", CONTEXTAI_ACCOUNT_BYOK: "true",
+    CONTEXTAI_PRIVATE_WEB_PREVIEW: "true",
     CONTEXTAI_KEY_ENCRYPTION_KEY: Buffer.alloc(32, 8).toString("base64url"),
     DATABASE_URL: "", POSTGRES_URL: "", DATA_DIRECTORY: "memory://", PUBLIC_DEMO: "false", VERCEL: "",
     AI_MODE: "demo", CONTEXTAI_AUTH_ORIGIN: "http://localhost:3211", SUPABASE_URL: "http://localhost:3212",

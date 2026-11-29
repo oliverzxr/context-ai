@@ -1,6 +1,5 @@
 import { z } from "zod";
-import { database } from "@/server/db";
-import { activeChannel, exactWebOrigin, webDemoAllowed } from "@/server/web-channel";
+import { activeChannel, exactWebOrigin, webAccess } from "@/server/web-channel";
 
 export const runtime = "nodejs";
 
@@ -18,13 +17,15 @@ const document = `<!doctype html>
 <button id="human" type="button">Talk to a person</button></form>
 </main></body></html>`;
 
-export async function GET(_request: Request, context: { params: Promise<{ channel: string }> }) {
+export async function GET(request: Request, context: { params: Promise<{ channel: string }> }) {
   const { channel } = await context.params;
-  if (z.uuid().safeParse(channel).success && webDemoAllowed()) {
+  if (z.uuid().safeParse(channel).success) {
     try {
-      const record = await activeChannel((await database()).query, channel);
+      const { db, workspace } = await webAccess(request);
+      const record = await activeChannel(db.query, channel, workspace);
       const origins = record.origins.filter(exactWebOrigin);
-      if (origins.length) return new Response(document, { headers: {
+      const html = workspace ? document.replace('<html lang="en">', '<html lang="en" data-private-preview="true">') : document;
+      if (origins.length) return new Response(html, { headers: {
         "Content-Type": "text/html; charset=utf-8",
         "Cache-Control": "no-store",
         "Content-Security-Policy": `default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors ${origins.join(" ")}; base-uri 'none'; form-action 'none'`,

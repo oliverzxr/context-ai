@@ -7,7 +7,7 @@ import type { WebChannel } from "@/lib/contracts";
 import { api, workspaceError } from "@/lib/client";
 import { useLanguage } from "./language";
 
-export function Integrations() {
+export function Integrations({ privatePreview = false }: { privatePreview?: boolean } = {}) {
   const { locale, t } = useLanguage();
   const [channel, setChannel] = useState<WebChannel>();
   const [enabled, setEnabled] = useState(false);
@@ -57,13 +57,16 @@ export function Integrations() {
           <Link href="/demo" className="button secondary">{t("Open the demo workspace", "Abrir workspace demonstrativo")}</Link>
         </div> :
           <form className="ai-form workspace-profile-form" onSubmit={save}>
+            {privatePreview && <p className="agent-hint">{t("Local preview only. Sign in as the workspace owner to open the widget. Gemini uses the key saved in this workspace.",
+              "Prévia local. Entre como proprietário do workspace para abrir o widget. O Gemini usa a chave salva neste workspace.")}</p>}
             <label className="agent-check"><input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
               {t("Enable web channel", "Ativar canal web")}</label>
             <label>{t("Allowed website origins", "Origens de site autorizadas")}
               <textarea rows={3} maxLength={2550} value={origins} aria-describedby="web-origin-help" onChange={(event) => setOrigins(event.target.value)} />
             </label>
-            <small id="web-origin-help">{t("One origin per line, including https://. The fictitious site uses this instance’s origin.",
-              "Uma origem por linha, incluindo https://. O site fictício usa a origem desta instância.")}</small>
+            <small id="web-origin-help">{privatePreview ?
+              t("Use a localhost origin on the same protocol. Keep this instance’s origin to test the fictitious site.", "Use uma origem localhost no mesmo protocolo. Mantenha a origem desta instância para testar o site fictício.") :
+                t("One origin per line, including https://. The fictitious site uses this instance’s origin.", "Uma origem por linha, incluindo https://. O site fictício usa a origem desta instância.")}</small>
             <label>{t("Accent", "Cor de destaque")}<select value={accent} onChange={(event) => setAccent(event.target.value === "slate" ? "slate" : "blue")}>
               <option value="blue">{t("Blue", "Azul")}</option><option value="slate">{t("Slate", "Ardósia")}</option>
             </select></label>
@@ -89,7 +92,7 @@ export function Integrations() {
           {channel?.origins.includes(base) && <a className="button secondary" href={`/company?channel=${channel.id}`} target="_blank" rel="noreferrer">
             {t("Open fictitious website", "Abrir site fictício")} <ExternalLink size={15} aria-hidden="true" /></a>}
         </> : channel && <p>{channel.available ?
-          t("Enable and save the demo channel to generate the embed code.", "Ative e salve o canal demonstrativo para gerar o código de incorporação.") :
+          t("Enable and save the channel to generate the embed code.", "Ative e salve o canal para gerar o código de incorporação.") :
           t("In the local demo, open Integrations, enable the channel, then open the fictitious site after saving.", "Na demonstração local, abra Integrações, ative o canal e abra o site fictício depois de salvar.")}</p>}
       </div>
     </section>

@@ -9,7 +9,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "start:staging": "node --env-file-if-exists=.env.local scripts/start-staging.mjs",
+    "start:staging": "node --env-file-if-exists=.env.local --env-file-if-exists=.env.staging.local scripts/start-staging.mjs",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

@@ -3,6 +3,7 @@ import { ArrowUpRight, BookOpen, CircleHelp, Clock3, FlaskConical, KeyRound, Shi
 import { geminiModels, type AiConnection, type Mode, type PlaygroundRun, type Settings } from "@/lib/contracts";
 import { api, workspaceError } from "@/lib/client";
 import { useLanguage } from "./language";
+import { AgentAvatar } from "./ui";
 
 interface ConnectionProps {
   mode: Mode;
@@ -135,8 +136,8 @@ export function ConnectionPanel({ mode, connection, update }: ConnectionProps) {
   </section>;
 }
 
-export function Playground({ mode, settings, connection, openAgent, onRun }: {
-  mode: Mode; settings: Settings; connection: AiConnection; openAgent: () => void; onRun?: () => void;
+export function Playground({ mode, settings, connection, openAgent, onRun, workspaceName }: {
+  mode: Mode; settings: Settings; connection: AiConnection; openAgent: () => void; onRun?: () => void; workspaceName?: string;
 }) {
   const { t, locale } = useLanguage();
   const [prompt, setPrompt] = useState("");
@@ -176,7 +177,13 @@ export function Playground({ mode, settings, connection, openAgent, onRun }: {
         <button className="button secondary" type="button" disabled={!turns.length || pending} onClick={() => setTurns([])}>{t("Clear session", "Limpar sessão")}</button>
       </div>
       <div className="playground-turns" aria-live="polite">
-        {!turns.length && <p>{t("Ask about an indexed document or try a question outside the knowledge base.", "Pergunte sobre um documento indexado ou sobre um assunto fora da base de conhecimento.")}</p>}
+        {!turns.length && <div className="playground-welcome">
+          <AgentAvatar name={settings.name} avatar={settings.profile?.avatar} />
+          <div><strong>{settings.name}</strong><small>{settings.profile?.company || workspaceName}</small>
+            {settings.profile?.welcome && <p>{settings.profile.welcome}</p>}
+            {!settings.profile?.welcome && <p>{t("Ask about an indexed document or try a question outside the knowledge base.", "Pergunte sobre um documento indexado ou sobre um assunto fora da base de conhecimento.")}</p>}
+          </div>
+        </div>}
         {turns.map((turn, index) => <article key={index}>
           <strong>{turn.prompt}</strong><p>{turn.run.content}</p>
           {turn.run.citations.length > 0 && <ul>{turn.run.citations.map((citation) => {
@@ -199,7 +206,8 @@ export function Playground({ mode, settings, connection, openAgent, onRun }: {
         {error && <p className="import-error" role="alert">{error}</p>}
       </div>
       <form className="ai-form playground-form" onSubmit={send}>
-        {!ready && <p><button type="button" className="library-link" onClick={openAgent}>{t("Configure Gemini in Agent settings", "Configure o Gemini em Agente")}</button></p>}
+        {!ready && <p>{connection.disabled ? t("Gemini is disabled on this instance.", "O Gemini está desativado nesta instância.") :
+          <button type="button" className="library-link" onClick={openAgent}>{t("Configure Gemini in Agent settings", "Configure o Gemini em Agente")}</button>}</p>}
         {!turns.length && <div className="trial-suggestions" role="group" aria-label={t("Suggested questions", "Perguntas sugeridas")}>
           {(settings.profile?.suggestions?.length ? settings.profile.suggestions : demo ? [
             t("How many days do I have to return my order?", "Quanto tempo tenho para devolver meu pedido?"),

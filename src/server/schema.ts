@@ -21,6 +21,8 @@ ALTER TABLE contextai.workspaces ADD COLUMN IF NOT EXISTS workspace_mark text NO
 ALTER TABLE contextai.workspaces ADD COLUMN IF NOT EXISTS onboarding_hidden boolean NOT NULL DEFAULT false;
 ALTER TABLE contextai.workspaces ADD COLUMN IF NOT EXISTS onboarding_steps text[] NOT NULL DEFAULT '{}';
 ALTER TABLE contextai.workspaces ADD COLUMN IF NOT EXISTS agent_profile jsonb NOT NULL DEFAULT '{}';
+ALTER TABLE contextai.workspaces ADD COLUMN IF NOT EXISTS ai_lease uuid;
+ALTER TABLE contextai.workspaces ADD COLUMN IF NOT EXISTS ai_lease_expires timestamptz;
 ALTER TABLE contextai.workspaces ALTER COLUMN name SET DEFAULT 'Assistente';
 ALTER TABLE contextai.workspaces ALTER COLUMN instructions SET DEFAULT '';
 ALTER TABLE contextai.workspaces ALTER COLUMN tone SET DEFAULT 'professional';
@@ -170,6 +172,7 @@ CREATE TABLE IF NOT EXISTS contextai.rate_limits (
 
 CREATE INDEX IF NOT EXISTS contextai_inbox ON contextai.conversations (workspace, updated_at DESC);
 CREATE INDEX IF NOT EXISTS contextai_thread ON contextai.messages (workspace, conversation, position);
+ALTER TABLE contextai.messages ADD COLUMN IF NOT EXISTS operator_name text;
 CREATE INDEX IF NOT EXISTS contextai_event_thread ON contextai.conversation_events (workspace, conversation, position);
 CREATE INDEX IF NOT EXISTS contextai_retrieval ON contextai.chunks (workspace, embedding_model);
 CREATE INDEX IF NOT EXISTS contextai_document_chunks ON contextai.chunks (workspace, document);
@@ -235,8 +238,11 @@ GRANT USAGE ON ALL SEQUENCES IN SCHEMA contextai TO contextai_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON contextai.conversations, contextai.conversation_events,
   contextai.messages, contextai.documents, contextai.chunks, contextai.gemini_credentials,
   contextai.rate_limits TO contextai_runtime;
+GRANT SELECT, INSERT, UPDATE ON contextai.web_channels TO contextai_runtime;
+GRANT SELECT, INSERT, DELETE ON contextai.web_visitors TO contextai_runtime;
 GRANT SELECT ON contextai.workspaces TO contextai_runtime;
-GRANT UPDATE (name, instructions, auto_handoff, tone, reply_language, workspace_name, workspace_mark, onboarding_hidden, onboarding_steps, agent_profile)
+GRANT UPDATE (name, instructions, auto_handoff, tone, reply_language, workspace_name, workspace_mark, onboarding_hidden, onboarding_steps, agent_profile,
+  ai_lease, ai_lease_expires)
   ON contextai.workspaces TO contextai_runtime;
 DROP POLICY IF EXISTS account_scope ON contextai.workspaces;
 CREATE POLICY account_scope ON contextai.workspaces TO contextai_runtime
@@ -245,7 +251,7 @@ CREATE POLICY account_scope ON contextai.workspaces TO contextai_runtime
 DO $policies$
 DECLARE relation text;
 BEGIN
-  FOREACH relation IN ARRAY ARRAY['conversations','conversation_events','messages','documents','chunks','gemini_credentials']
+  FOREACH relation IN ARRAY ARRAY['conversations','conversation_events','messages','documents','chunks','gemini_credentials','web_channels','web_visitors']
   LOOP
     EXECUTE format('DROP POLICY IF EXISTS account_scope ON contextai.%I', relation);
     EXECUTE format('CREATE POLICY account_scope ON contextai.%I TO contextai_runtime USING

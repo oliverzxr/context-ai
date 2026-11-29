@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { statusTransitions, type Citation, type Conversation, type ConversationEvent, type DocumentRecord, type EventType,
   type IndexedDocument, type Message, type Metrics, type Outcome, type Settings, type Status, type Thread } from "@/lib/contracts";
 import { config, LIMITS } from "./config";
@@ -73,6 +74,18 @@ export async function chargeDocumentEmbeddings(query: Query, passages: number, p
   else if (config().AI_MODE !== "demo") await charge(query, "global:document-passages:day", 96, 86400, passages);
 }
 
+export async function withAiLease<T>(query: Query, workspace: string, work: () => Promise<T>): Promise<T> {
+  const token = randomUUID();
+  const lease = await query(`UPDATE contextai.workspaces SET ai_lease = $2, ai_lease_expires = now() + interval '90 seconds'
+    WHERE id = $1 AND (ai_lease_expires IS NULL OR ai_lease_expires <= now()) RETURNING id`, [workspace, token]);
+  if (!lease.length) throw new AppError(409, "workspace_ai_busy", "Another AI operation is already running in this workspace.");
+  try { return await work(); }
+  finally {
+    await query(`UPDATE contextai.workspaces SET ai_lease = NULL, ai_lease_expires = NULL
+      WHERE id = $1 AND ai_lease = $2`, [workspace, token]).catch(() => {});
+  }
+}
+
 export const conversations = (query: Query, workspace: string) => query<Conversation>(`
   SELECT ${conversationFields} FROM contextai.conversations WHERE workspace = $1
   ORDER BY updated_at DESC, id`, [workspace]);
@@ -82,7 +95,7 @@ export async function thread(query: Query, workspace: string, id: string): Promi
     `SELECT ${conversationFields} FROM contextai.conversations WHERE workspace = $1 AND id = $2`, [workspace, id]);
   if (!conversation) throw notFound();
   const [messages, events] = await Promise.all([query<Message>(`
-    SELECT id, role, content, citations, outcome, created_at AS "createdAt" FROM contextai.messages
+    SELECT id, role, content, citations, outcome, operator_name AS "operatorName", created_at AS "createdAt" FROM contextai.messages
     WHERE workspace = $1 AND conversation = $2 ORDER BY position`, [workspace, id]),
     query<ConversationEvent>(`SELECT id, type, created_at AS "createdAt" FROM contextai.conversation_events
       WHERE workspace = $1 AND conversation = $2 ORDER BY position`, [workspace, id])]);
@@ -251,15 +264,15 @@ export async function setArchived(db: Database, workspace: string, id: string, a
   });
 }
 
-export async function operatorReply(db: Database, workspace: string, id: string, content: string) {
+export async function operatorReply(db: Database, workspace: string, id: string, content: string, operatorName?: string) {
   return db.transaction(async (query) => {
     const { status } = await lockThread(query, workspace, id);
     if (status !== "waiting" && status !== "handling") {
       throw new AppError(409, "handoff_required", "Send this conversation to the human queue first.");
     }
     await verifyCapacity(query, workspace, id, 1);
-    await query("INSERT INTO contextai.messages (workspace, conversation, role, content) VALUES ($1, $2, 'operator', $3)",
-      [workspace, id, content]);
+    await query("INSERT INTO contextai.messages (workspace, conversation, role, content, operator_name) VALUES ($1, $2, 'operator', $3, $4)",
+      [workspace, id, content, operatorName ?? null]);
     await query("UPDATE contextai.conversations SET preview = $3, status = 'handling', updated_at = now() WHERE workspace = $1 AND id = $2",
       [workspace, id, content]);
     if (status === "waiting") await recordEvent(query, workspace, id, "claimed");

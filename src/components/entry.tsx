@@ -4,8 +4,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, BookOpen, Headphones, MailCheck, MessageSquareText, ShieldCheck } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { meetsPasswordPolicy, otpMaxDigits, otpMinDigits } from "@/lib/auth-policy";
-import { AuthRequestError, authRequest, PasswordField, useAuthErrors } from "./auth-form";
+import { otpMaxDigits, otpMinDigits } from "@/lib/auth-policy";
+import { AuthRequestError, authRequest, PasswordField, useAuthErrors, usePasswordIssue } from "./auth-form";
 import { LanguageProvider, selectLanguage, useLanguage } from "./language";
 import { Brand } from "./ui";
 import { useThemeEnvironment } from "./theme";
@@ -25,6 +25,7 @@ function EntryContent({ enabled, initial, updated }: { enabled: boolean; initial
   const router = useRouter();
   const { locale, t } = useLanguage();
   const explain = useAuthErrors();
+  const explainPassword = usePasswordIssue();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [view, setView] = useState(initial);
   const [email, setEmail] = useState("");
@@ -73,8 +74,9 @@ function EntryContent({ enabled, initial, updated }: { enabled: boolean; initial
     setNotice("");
     setShowUpdated(false);
     const password = fields?.get("password");
-    if ((action === "signup" || action === "reset") && (typeof password !== "string" || !meetsPasswordPolicy(password))) {
-      setError(t("Use at least 12 characters and at most 72 bytes.", "Use pelo menos 12 caracteres e no máximo 72 bytes."));
+    const passwordError = action === "signup" || action === "reset" ? explainPassword(password) : undefined;
+    if (passwordError) {
+      setError(passwordError);
       return;
     }
     setBusy(true);
@@ -173,7 +175,8 @@ function EntryContent({ enabled, initial, updated }: { enabled: boolean; initial
             {notice && <p className="connection-success entry-feedback" role="status">{notice}</p>}
             {showUpdated && <p className="connection-success entry-feedback" role="status">{t("Password updated. Sign in again.", "Senha atualizada. Entre novamente.")}</p>}
             <button className="button primary" disabled={busy || paused || ((view === "recover" || view === "signup") && resendWait > 0)}>
-              {busy ? t("Please wait…", "Aguarde…") : view === "recover" ? t("Send recovery code", "Enviar código de recuperação") : heading}
+              {busy ? t("Please wait…", "Aguarde…") : view === "recover" ? t("Send recovery code", "Enviar código de recuperação") :
+                needsCode ? t("Verify code", "Verificar código") : heading}
               {!busy && <ArrowRight size={16} aria-hidden="true" />}
             </button>
           </form>

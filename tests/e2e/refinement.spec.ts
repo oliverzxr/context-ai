@@ -68,12 +68,19 @@ test("previews the draft handoff rule without sending API requests", async ({ pa
   page.on("request", (request) => {
     if (new URL(request.url()).pathname.startsWith("/api/")) requests.push(request.method());
   });
+  await page.getByLabel("Agent name").fill("Juniper");
+  const identity = page.getByRole("tab", { name: "Identity" });
+  await identity.focus();
+  await identity.press("ArrowRight");
+  await expect(page.getByRole("tab", { name: "Behavior" })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("tab", { name: "Behavior" }).press("ArrowRight");
   const preview = page.getByRole("region", { name: "Handoff preview" });
   await expect(preview).toContainText("Needs human");
-  await page.getByLabel("Agent name").fill("Juniper");
   await page.getByLabel("When the agent can’t answer").selectOption("message");
   await expect(preview).toContainText("Juniper");
   await expect(preview).toContainText("The conversation stays open");
   await expect(page.getByText("Unsaved changes")).toBeVisible();
+  await identity.click();
+  await expect(page.getByLabel("Agent name")).toHaveValue("Juniper");
   expect(requests).toEqual([]);
 });

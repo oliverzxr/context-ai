@@ -42,6 +42,7 @@ export interface AiConnection {
 
 export interface WorkspaceAccount {
   email: string;
+  displayName?: string;
   workspaceName: string;
   workspaceMark: typeof workspaceMarks[number];
   onboardingHidden: boolean;
@@ -76,6 +77,7 @@ export interface Citation {
 export interface Message {
   id: string;
   role: Role;
+  operatorName?: string | null;
   content: string;
   citations: Citation[];
   outcome: Outcome | null;
@@ -140,6 +142,7 @@ export interface Workspace {
   documents: DocumentRecord[];
   ai: AiConnection;
   account?: WorkspaceAccount;
+  webPreview?: boolean;
 }
 
 export interface WebChannel {

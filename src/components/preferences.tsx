@@ -37,12 +37,12 @@ function writePreferences(values: Preferences) {
   window.dispatchEvent(new Event(changed));
 }
 
-export function PreferencesView() {
+export function PreferencesView({ section = "all" }: { section?: "all" | "appearance" | "support" } = {}) {
   const preferences = usePreferences();
   const { t } = useLanguage();
-  return <div className="preferences-layout">
-    <ThemePicker />
-    <section className="view-panel" aria-labelledby="inbox-preferences">
+  return <div className={section === "all" ? "preferences-layout" : "settings-single"}>
+    {section !== "support" && <ThemePicker />}
+    {section !== "appearance" && <section className="view-panel" aria-labelledby="inbox-preferences">
       <div className="view-heading"><div><h2 id="inbox-preferences">{t("Support experience", "Experiência de atendimento")}</h2>
         <p>{t("Choose how the inbox opens and how you send replies.", "Escolha como o Inbox abre e como você envia respostas.")}</p></div></div>
       <div className="preference-rows">
@@ -63,6 +63,6 @@ export function PreferencesView() {
             <option value="recent">{t("Most recent", "Mais recentes")}</option><option value="oldest">{t("Oldest", "Mais antigas")}</option>
           </select></label>
       </div>
-    </section>
+    </section>}
   </div>;
 }

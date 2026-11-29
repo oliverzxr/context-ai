@@ -834,6 +834,17 @@ svg { flex: none; }
 .agent-toolbar nav { display: flex; flex-wrap: wrap; gap: 5px 14px; }
 .agent-toolbar nav a { display: inline-flex; align-items: center; min-height: 28px; }
 .agent-toolbar .settings-actions { padding: 0; }
+.agent-toolbar .settings-actions[hidden], .agent-layout [hidden] { display: none; }
+.agent-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.agent-tabs button { min-height: 36px; color: var(--muted); padding: 4px 9px; border-radius: 6px; }
+.agent-tabs button[aria-selected="true"] { background: var(--accent-surface); color: var(--accent); font-weight: 660; }
+.agent-tabs button:hover { color: var(--text); }
+.agent-layout:is([data-agent-tab="style"], [data-agent-tab="provider"]) { grid-template-columns: minmax(0,1fr); }
+.agent-provider-panel { padding: 14px; }
+.greeting-suggestions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.greeting-suggestions li { color: var(--accent); border: 1px solid var(--selection-line); border-radius: 7px; padding: 4px 8px; font-size: 13px; overflow-wrap: anywhere; }
+.playground-welcome { display: flex; align-items: flex-start; gap: 10px; }
+.playground-welcome small { display: block; color: var(--muted); }
 .agent-avatar-picker, .agent-suggestions { display: flex; flex-wrap: wrap; gap: 8px; }
 .agent-avatar-picker legend, .agent-suggestions legend { font-size: 13px; margin-bottom: 6px; }
 .avatar-choice { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 8px; border: 1px solid var(--control); color: var(--accent); background: var(--inset); font-weight: 650; }
@@ -879,6 +890,20 @@ button.drop-zone:hover:not([aria-disabled="true"]) { border-color: var(--accent)
 .password-input input { width: 100%; padding-inline-end: 42px; }
 .password-input button { position: absolute; inset-inline-end: 4px; top: 50%; transform: translateY(-50%); }
 .account-panel { min-width: 0; }
+.account-feedback { margin: 0 15px 15px; }
+.private-settings { width: 100%; }
+.settings-column { display: grid; align-content: start; gap: 15px; min-width: 0; }
+.sidebar-profile { position: relative; border-top: 1px solid var(--line); margin-top: 8px; }
+.sidebar-profile summary { display: flex; align-items: center; gap: 8px; cursor: pointer; padding: 8px 0; }
+.sidebar-profile summary strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.sidebar-profile-actions { position: absolute; z-index: 9; bottom: 100%; left: 0; min-width: max-content; display: grid; gap: 4px; padding: 5px; background: var(--surface); border: 1px solid var(--control); border-radius: 8px; }
+.sidebar-profile-actions button { justify-content: flex-start; }
+@media (max-width: 880px) {
+  .sidebar-profile summary :is(strong,svg) { display: none; }
+  .sidebar-profile summary { justify-content: center; }
+}
+[data-rail="compact"] .sidebar-profile summary :is(strong,svg) { display: none; }
+[data-rail="compact"] .sidebar-profile summary { justify-content: center; }
 .account-panel .view-heading p { overflow-wrap: anywhere; }
 .account-settings-body { padding: 15px; }
 .account-identity { display: flex; gap: 12px; align-items: center; overflow-wrap: anywhere; }
@@ -896,7 +921,10 @@ button.drop-zone:hover:not([aria-disabled="true"]) { border-color: var(--accent)
 .workspace-bootstrap { min-height: 100dvh; width: min(100%, 500px); margin: auto; padding: clamp(30px,13vh,125px) 22px 30px; display: grid; align-content: start; gap: 18px; }
 .onboarding { margin-bottom: 14px; }
 .setup-progress { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 11px 17px; color: var(--muted); font-size: 13px; }
-.setup-progress progress { width: min(160px, 100%); height: 8px; accent-color: var(--accent); }
+.setup-progress progress { width: min(160px, 100%); height: 8px; appearance: none; border: 0; border-radius: 5px; background: var(--line); color: var(--accent); }
+.setup-progress progress::-webkit-progress-bar { border-radius: 5px; background: var(--line); }
+.setup-progress progress::-webkit-progress-value { border-radius: 5px; background: var(--accent); }
+.setup-progress progress::-moz-progress-bar { border-radius: 5px; background: var(--accent); }
 .setup-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(215px,100%),1fr)); gap: 8px; padding: 0 14px 14px; }
 .setup-steps button { display: flex; align-items: flex-start; gap: 8px; width: 100%; height: 100%; padding: 8px; text-align: left; border: 1px solid var(--line); background: var(--inset); border-radius: 7px; }
 .setup-steps button:hover:not(:disabled) { background: var(--hover); border-color: var(--control); }

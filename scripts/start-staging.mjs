@@ -1,12 +1,17 @@
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 const origin = "http://localhost:3220";
+const buildDirectory = ".data/staging-build";
+const sourceStamp = join(buildDirectory, "contextai-source.sha256");
 const names = ["STAGING_SUPABASE_URL", "STAGING_SUPABASE_PUBLISHABLE_KEY", "STAGING_SUPABASE_SECRET_KEY", "STAGING_DATABASE_URL"];
 const environment = {
   ...process.env,
   CONTEXTAI_STAGING: "true",
   CONTEXTAI_ACCOUNT_BYOK: "false",
+  CONTEXTAI_PRIVATE_WEB_PREVIEW: "false",
   CONTEXTAI_KEY_ENCRYPTION_KEY: "",
   CONTEXTAI_LOCAL_ACCESS_TOKEN: "",
   GOOGLE_GENERATIVE_AI_API_KEY: "",
@@ -40,6 +45,13 @@ function stagingEnvironment() {
     throw new Error("STAGING_DATABASE_URL must be the transaction pooler URI (port 6543) for the same Supabase project.");
   }
   db.searchParams.set("sslmode", "verify-full");
+  const byok = process.env.STAGING_ACCOUNT_BYOK === "true";
+  const preview = process.env.STAGING_WEB_PREVIEW === "true";
+  const encryption = process.env.STAGING_KEY_ENCRYPTION_KEY ?? "";
+  if (byok && !/^[A-Za-z0-9_-]{43}$/.test(encryption)) {
+    throw new Error("Set an independent STAGING_KEY_ENCRYPTION_KEY before enabling staging BYOK.");
+  }
+  if (preview && !byok) throw new Error("The staging web preview requires authenticated BYOK.");
 
   return {
     ...environment,
@@ -49,24 +61,55 @@ function stagingEnvironment() {
     DATABASE_URL: db.href,
     CONTEXTAI_AUTH_ENABLED: "true",
     CONTEXTAI_AUTH_ORIGIN: origin,
+    CONTEXTAI_ACCOUNT_BYOK: String(byok),
+    CONTEXTAI_PRIVATE_WEB_PREVIEW: String(preview),
+    CONTEXTAI_KEY_ENCRYPTION_KEY: byok ? encryption : "",
+    GEMINI_EMBEDDING_MODEL: "gemini-embedding-2",
   };
 }
 
-function runNext(args, env) {
+function sourceFingerprint() {
+  const hash = createHash("sha256");
+  function add(path) {
+    hash.update(path).update("\0").update(readFileSync(path)).update("\0");
+  }
+  for (const base of ["src", "public"]) {
+    const entries = readdirSync(base, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile()).map((entry) => join(entry.parentPath, entry.name)).sort();
+    for (const path of entries) add(path);
+  }
+  for (const path of ["next.config.ts", "tsconfig.json", "tsconfig.staging.json", "package.json", "package-lock.json", "scripts/start-staging.mjs"]) add(path);
+  return hash.digest("hex");
+}
+
+function runNext(args, env, onBuilt) {
   const server = spawn(process.execPath, ["node_modules/next/dist/bin/next", ...args], { env, stdio: "inherit" });
   server.on("error", () => { console.error("Could not run Next.js for local staging."); process.exitCode = 1; });
-  server.on("exit", (code) => { process.exitCode = code ?? 1; });
+  server.on("exit", (code) => {
+    process.exitCode = code ?? 1;
+    if (code === 0 && onBuilt) {
+      try { onBuilt(); }
+      catch { console.error("Could not stamp the staging build. Run the staging build again."); process.exitCode = 1; }
+    }
+  });
 }
 
 try {
   if (process.argv.includes("--build")) {
-    runNext(["build"], { ...environment, CONTEXTAI_AUTH_ENABLED: "false" });
+    const fingerprint = sourceFingerprint();
+    runNext(["build"], { ...environment, CONTEXTAI_AUTH_ENABLED: "false" }, () => {
+      if (sourceFingerprint() !== fingerprint) throw new Error("Source changed during the build.");
+      writeFileSync(sourceStamp, fingerprint);
+    });
   } else if (process.argv.includes("--check")) {
-    stagingEnvironment();
-    console.log("Staging configuration passed local validation. No network requests were sent.");
+    const env = stagingEnvironment();
+    console.log(`Staging configuration valid. BYOK: ${env.CONTEXTAI_ACCOUNT_BYOK}. Owner-only web preview: ${env.CONTEXTAI_PRIVATE_WEB_PREVIEW}.`);
   } else {
     const env = stagingEnvironment();
-    if (!existsSync(".data/staging-build/BUILD_ID")) throw new Error("Run npm run start:staging -- --build first.");
+    if (!existsSync(join(buildDirectory, "BUILD_ID")) || !existsSync(sourceStamp) ||
+        readFileSync(sourceStamp, "utf8") !== sourceFingerprint()) {
+      throw new Error("The staging build is missing or outdated. Run npm run start:staging -- --build first.");
+    }
     runNext(["start", "--hostname", "localhost", "--port", "3220"], env);
   }
 } catch (error) {

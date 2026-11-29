@@ -74,6 +74,9 @@ for (const theme of ["Dark", "Light"] as const) {
       await expect(page.getByRole("heading", { name: "Support activity" })).toBeVisible();
       await scan("insights");
       await navigation(page).getByRole("button", { name: "Agent settings", exact: true }).click();
+      await expect(page.getByRole("heading", { name: "Chat preview" })).toBeVisible();
+      await scan("agent identity");
+      await page.getByRole("tab", { name: "AI provider" }).click();
       await expect(page.getByRole("heading", { name: "AI provider" })).toBeVisible();
       await scan("agent settings");
       await navigation(page).getByRole("button", { name: "Playground", exact: true }).click();

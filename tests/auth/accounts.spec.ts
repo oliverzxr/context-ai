@@ -18,7 +18,7 @@ test("verifies email, protects workspaces and removes the account", async ({ pag
   expect((await login(page.request, { action: "login", email: first, password })).status()).toBe(403);
   expect((await page.request.get("/api/private/workspace")).status()).toBe(401);
   await page.getByLabel("Verification code").fill("123456");
-  await page.getByRole("button", { name: "Verify your email" }).click();
+  await page.getByRole("button", { name: "Verify code" }).click();
   await expect(page.getByRole("heading", { name: "Set up your workspace" })).toBeVisible();
   const initialWorkspace = await (await page.request.get("/api/private/workspace")).json();
   expect(initialWorkspace.settings).toMatchObject({ name: "Assistente", instructions: "" });
@@ -29,14 +29,15 @@ test("verifies email, protects workspaces and removes the account", async ({ pag
   await page.getByLabel("Workspace name").fill("Fieldwork Private");
   await page.getByRole("button", { name: "Save workspace" }).click();
   await expect(page.getByText("Fieldwork Private", { exact: true }).first()).toBeVisible();
-  await expect(page.locator(".workspace-mark[data-mark='initials']")).toHaveText("FP");
+  await expect(page.locator(".workspace-switch .workspace-mark[data-mark='initials']")).toHaveText("FP");
   await page.reload();
-  await expect(page.locator(".workspace-mark[data-mark='initials']")).toHaveText("FP");
+  await expect(page.locator(".workspace-switch .workspace-mark[data-mark='initials']")).toHaveText("FP");
   await expect(page.getByRole("button", { name: /Name workspace.*Complete/ })).toBeVisible();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByLabel("Display name").fill("Taylor Example");
   await page.getByRole("button", { name: "Save profile" }).click();
   await expect(page.getByRole("status").getByText("Profile saved.")).toBeVisible();
+  await expect(page.getByLabel("Profile menu")).toContainText("Taylor Example");
   expect((await page.context().cookies()).some((cookie) => cookie.name.startsWith("contextai-auth") && cookie.httpOnly && cookie.sameSite === "Lax")).toBe(true);
 
   const stranger = await browser.newContext();
@@ -49,7 +50,8 @@ test("verifies email, protects workspaces and removes the account", async ({ pag
     expect((await stranger.request.get("/api/private/workspace").then((reply) => reply.json())).conversations).toEqual([]);
   } finally { await stranger.close(); }
 
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByLabel("Profile menu").click();
+  await page.locator(".sidebar-profile").getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   expect((await page.request.get("/api/private/workspace")).status()).toBe(401);
   await page.getByRole("link", { name: "Forgot your password?" }).click();
@@ -93,12 +95,12 @@ test("a verified recovery can retry a refused password without replaying the OTP
   await page.getByRole("button", { name: "Send recovery code" }).click();
   await expect(page.getByRole("heading", { name: "Enter your recovery code" })).toBeVisible();
   await page.getByLabel("Verification code").fill("654322");
-  await page.getByRole("button", { name: "Enter your recovery code" }).click();
+  await page.getByRole("button", { name: "Verify code" }).click();
   const feedback = page.getByRole("alert").filter({ hasText: /.+/ });
   await expect(feedback).toContainText("latest email");
   const replacement = "AnotherFixturePassphrase2026";
   await page.getByLabel("Verification code").fill("654321");
-  await page.getByRole("button", { name: "Enter your recovery code" }).click();
+  await page.getByRole("button", { name: "Verify code" }).click();
   await expect(page.getByRole("heading", { name: "Set a new password" })).toBeVisible();
   expect((await page.request.get("/api/private/workspace")).status()).toBe(401);
   const recoveryCookie = (await page.context().cookies()).find((cookie) => cookie.name === "contextai-recovery");
@@ -108,6 +110,9 @@ test("a verified recovery can retry a refused password without replaying the OTP
   try { expect((await login(stranger.request, { action: "reset", password: replacement })).status()).toBe(401); }
   finally { await stranger.close(); }
   expect((await login(page.request, { action: "reset", password: "short" })).status()).toBe(400);
+  await page.getByLabel("New password", { exact: true }).fill("😀".repeat(19));
+  await page.getByRole("button", { name: "Set a new password" }).click();
+  await expect(feedback).toContainText("Choose a shorter password");
   expect((await login(page.request, { action: "verify_recovery", email: first, code: "654321" })).status()).toBe(400);
 
   for (const [value, message] of [[password, "different from your current one"], ["WeakFixturePassphrase2026", "rejected by the security policy"]]) {
@@ -136,6 +141,51 @@ test("keeps the recruiter demo separate and protects credential routes", async (
   expect((await page.request.put("/api/ai/credential", { data: {} })).status()).toBe(404);
   expect((await page.request.put("/api/private/ai/credential", { data: {} })).status()).toBe(401);
   expect((await page.request.post("/api/auth", { headers: { Origin: "https://another.example.com" }, data: { action: "logout" } })).status()).toBe(403);
+});
+
+test("restricts the private widget preview to the owner and delivers operator replies", async ({ page, browser, baseURL }) => {
+  async function register(request: APIRequestContext) {
+    const member = email();
+    expect((await login(request, { action: "signup", email: member, password })).ok()).toBe(true);
+    expect((await login(request, { action: "confirm", email: member, code: "123456" })).ok()).toBe(true);
+  }
+  await register(page.request);
+  expect((await login(page.request, { action: "save_profile", name: "Taylor Example" })).ok()).toBe(true);
+  const route = "/api/private/integrations/web";
+  expect((await page.request.put(route, { data: { enabled: true, origins: ["https://outside.example"], accent: "blue" } })).status()).toBe(400);
+  const saved = await page.request.put(route, { data: { enabled: true, origins: [baseURL], accent: "blue" } });
+  expect(saved.ok()).toBe(true);
+  const { id } = await saved.json();
+  const root = `/api/web/${id}`;
+  const visitor = await browser.newContext({ baseURL });
+  try {
+    expect((await visitor.request.get(`/embed/${id}`)).status()).toBe(404);
+    expect((await visitor.request.post(`${root}/session`, { data: { origin: baseURL } })).status()).toBe(401);
+    await register(visitor.request);
+    expect((await visitor.request.post(`${root}/session`, { data: { origin: baseURL } })).status()).toBe(404);
+    expect((await visitor.request.get(`/embed/${id}`)).status()).toBe(404);
+  } finally { await visitor.close(); }
+  await page.goto(`/company?channel=${id}`);
+  await page.getByRole("button", { name: "Open support chat" }).click();
+  const widget = page.frameLocator("iframe[title='Support chat']");
+  await widget.getByRole("button", { name: "Talk to a person" }).click();
+  await expect(widget.getByText("Waiting for an operator.")).toBeVisible();
+  const conversations = await (await page.request.get("/api/private/conversations")).json();
+  const thread = `/api/private/conversations/${conversations[0].id}`;
+  expect((await page.request.patch(thread + "/status", { data: { status: "handling" } })).ok()).toBe(true);
+  const reply = await page.request.post(thread + "/operator-reply", { data: { content: "I can help with this request." } });
+  expect(reply.ok()).toBe(true);
+  await expect(widget.getByText("Taylor Example", { exact: true })).toBeVisible({ timeout: 12_000 });
+  const message = widget.getByLabel("Your message");
+  await message.fill("Hello");
+  await widget.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(widget.getByText("Hello", { exact: true })).toBeVisible();
+  const current = await (await page.request.get(thread)).json();
+  expect(current.messages.at(-1).role).toBe("visitor");
+  expect((await page.request.patch(thread + "/status", { data: { status: "open" } })).ok()).toBe(true);
+  expect((await page.request.patch(thread + "/status", { data: { status: "resolved" } })).ok()).toBe(true);
+  expect((await page.request.put(route, { data: { enabled: false, origins: [baseURL], accent: "blue" } })).ok()).toBe(true);
+  expect((await page.request.get(`/embed/${id}`)).status()).toBe(404);
 });
 
 test("keeps the entry form accessible in a narrow viewport", async ({ page }) => {

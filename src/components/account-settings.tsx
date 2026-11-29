@@ -3,17 +3,17 @@
 import { useRouter } from "next/navigation";
 import { LogOut, ShieldCheck, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { meetsPasswordPolicy } from "@/lib/auth-policy";
-import { authRequest, PasswordField, useAuthErrors } from "./auth-form";
+import { authRequest, PasswordField, useAuthErrors, usePasswordIssue } from "./auth-form";
 import { useLanguage } from "./language";
 import { initials } from "./ui";
 
 type Profile = { email: string; name: string };
 
-export function AccountSettings() {
+export function AccountSettings({ onSave }: { onSave?: (name: string) => void } = {}) {
   const router = useRouter();
   const { t } = useLanguage();
   const explain = useAuthErrors();
+  const explainPassword = usePasswordIssue();
   const [profile, setProfile] = useState<Profile>();
   const [draft, setDraft] = useState("");
   const [reload, setReload] = useState(0);
@@ -44,8 +44,9 @@ export function AccountSettings() {
     setFeedback(undefined);
     setDialogError("");
     if (action === "change_password") {
-      if (typeof payload.password !== "string" || !meetsPasswordPolicy(payload.password)) {
-        failure(t("Use at least 12 characters and at most 72 bytes.", "Use pelo menos 12 caracteres e no máximo 72 bytes."));
+      const issue = explainPassword(payload.password);
+      if (issue) {
+        failure(issue);
         return;
       }
       if (payload.password === payload.currentPassword) {
@@ -59,6 +60,7 @@ export function AccountSettings() {
       if (action === "save_profile" && profile && result.name) {
         setProfile({ ...profile, name: result.name });
         setDraft(result.name);
+        onSave?.(result.name);
         setFeedback({ type: "success", text: t("Profile saved.", "Perfil salvo.") });
       } else {
         router.replace(action === "change_password" ? "/?updated=1" : "/");
@@ -111,7 +113,7 @@ export function AccountSettings() {
         }}>{t("Delete account", "Excluir conta")}</button>
       </div>
     </div>}
-    {feedback && <p ref={feedbackRef} tabIndex={-1} className={feedback.type === "error" ? "import-error" : "connection-success"} role={feedback.type === "error" ? "alert" : "status"}>{feedback.text}</p>}
+    {feedback && <p ref={feedbackRef} tabIndex={-1} className={`account-feedback ${feedback.type === "error" ? "import-error" : "connection-success"}`} role={feedback.type === "error" ? "alert" : "status"}>{feedback.text}</p>}
     <dialog ref={dialog} className="dialog" aria-labelledby="delete-title" onClose={() => { setDeleting(false); setDialogError(""); }}
       onCancel={(event) => { if (busy) event.preventDefault(); }}>
       {deleting && <div className="dialog-body">

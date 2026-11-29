@@ -3,7 +3,7 @@ import type { AiConnection } from "@/lib/contracts";
 import { config } from "./config";
 import type { Query } from "./db";
 import { AppError } from "./errors";
-import { configuredEmbeddingModel, demoEmbeddingId, demoRuntime, googleRuntime } from "./provider";
+import { configuredEmbeddingModel, demoEmbeddingId, demoRuntime, fixedByokEmbedding, googleRuntime } from "./provider";
 
 interface StoredCredential {
   encryptedKey: string;
@@ -40,7 +40,7 @@ export async function requireLocalAccess(query: Query, workspace: string) {
 
 function encryptionKey() {
   const key = config().CONTEXTAI_KEY_ENCRYPTION_KEY;
-  if (!key) throw new AppError(503, "encryption_unavailable", "Configure the server encryption key.");
+  if (!key || !/^[A-Za-z0-9_-]{43}$/.test(key)) throw new AppError(503, "encryption_unavailable", "Configure the server encryption key.");
   return Buffer.from(key, "base64url");
 }
 
@@ -90,7 +90,7 @@ export async function connection(query: Query, workspace: string, accountByok?: 
   if (accountByok !== undefined) {
     const row = accountByok ? await credential(query, workspace) : undefined;
     return { unlocked: true, disabled: !accountByok, keyConfigured: !!row, credentialHint: row?.keyHint ?? null,
-      generationModel: row?.generationModel ?? null, embeddingModel: configuredEmbeddingModel(), checkedAt: row?.checkedAt ?? null };
+      generationModel: row?.generationModel ?? null, embeddingModel: fixedByokEmbedding, checkedAt: row?.checkedAt ?? null };
   }
   if (env.AI_MODE === "demo") return { unlocked: true, keyConfigured: false, generationModel: null, embeddingModel: demoEmbeddingId, checkedAt: null };
   const unlocked = await isUnlocked(query, workspace);
@@ -122,5 +122,5 @@ export async function runtimeFor(query: Query, workspace: string, accountByok?: 
     await requireLocalAccess(query, workspace);
   }
   const { key, model } = await localCredential(query, workspace, accountByok === true);
-  return googleRuntime(key, model, configuredEmbeddingModel());
+  return googleRuntime(key, model, accountByok === true ? fixedByokEmbedding : configuredEmbeddingModel());
 }

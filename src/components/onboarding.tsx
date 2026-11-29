@@ -1,13 +1,13 @@
 "use client";
 
-import { BookOpen, Check, FlaskConical, Settings2, Sparkles, Zap } from "lucide-react";
+import { BookOpen, Check, FlaskConical, LoaderCircle, Settings2, Sparkles, Zap } from "lucide-react";
 import type { Workspace } from "@/lib/contracts";
 import { useLanguage } from "./language";
 
 type SetupView = "preferences" | "agent" | "knowledge" | "playground";
 
-export function Onboarding({ workspace, busy, navigate, hide }: {
-  workspace: Workspace; busy: boolean; navigate: (view: SetupView) => void; hide: () => void;
+export function Onboarding({ workspace, busy, closing, navigate, hide }: {
+  workspace: Workspace; busy: boolean; closing: boolean; navigate: (view: SetupView, provider?: boolean) => void; hide: () => void;
 }) {
   const { t } = useLanguage();
   const steps = workspace.account?.onboardingSteps ?? [];
@@ -38,15 +38,16 @@ export function Onboarding({ workspace, busy, navigate, hide }: {
       <h2 id="onboarding-title">{t("Set up your workspace", "Configure seu workspace")}</h2>
       <p>{finished ? t("Your workspace is ready to use.", "Seu workspace está pronto para uso.") :
         t("Pick a step or continue later from Settings.", "Escolha uma etapa ou retome depois em Configurações.")}</p></div>
-      <button className="button secondary" type="button" disabled={busy} onClick={hide}>
-        {finished ? t("Finish setup", "Concluir configuração") : t("Continue later", "Continuar depois")}</button>
+      <button className="button secondary" type="button" disabled={busy || closing} onClick={hide} aria-busy={closing}>
+        {closing && <LoaderCircle size={16} className="spin" aria-hidden="true" />}
+        {closing ? t("Saving…", "Salvando…") : finished ? t("Finish setup", "Concluir configuração") : t("Continue later", "Continuar depois")}</button>
     </div>
     <div className="setup-progress">
       <progress max={available.length} value={completed} aria-label={t("Workspace setup progress", "Progresso da configuração")} />
       <span>{t(`${completed} of ${available.length} available steps complete`, `${completed} de ${available.length} etapas disponíveis concluídas`)}</span>
     </div>
     <ol className="setup-steps">{items.map(({ key, title, icon: Icon, description, done, view, unavailable }) => <li key={key}>
-      <button type="button" disabled={busy || unavailable} onClick={() => navigate(view)}>
+      <button type="button" disabled={busy || unavailable} onClick={() => navigate(view, key === "provider")}>
         <span className="setup-icon" data-complete={done && !unavailable}>{done && !unavailable ? <Check size={16} aria-hidden="true" /> : <Icon size={16} aria-hidden="true" />}</span>
         <span><strong>{title}</strong><small>{unavailable ? t("Unavailable on this instance", "Indisponível nesta instância") : description}</small></span>
         {done && !unavailable && <span className="setup-complete">{t("Complete", "Concluída")}</span>}

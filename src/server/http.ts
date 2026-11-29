@@ -13,7 +13,7 @@ import { AppError, publicError } from "./errors";
 import { extract } from "./knowledge";
 import { embeddings, retrieve } from "./retrieval";
 import * as credentials from "./credentials";
-import { configuredEmbeddingModel, demoRuntime, googleRuntime, vectorSpace, type Runtime } from "./provider";
+import { configuredEmbeddingModel, demoRuntime, fixedByokEmbedding, googleRuntime, vectorSpace, type Runtime } from "./provider";
 import * as store from "./store";
 import * as webChannel from "./web-channel";
 
@@ -115,7 +115,7 @@ async function session(db: Database, request: NextRequest) {
   return row?.id ?? null;
 }
 
-async function workspaceResponse(db: Database, request: NextRequest, workspace: string | null, accountByok?: boolean, email?: string) {
+async function workspaceResponse(db: Database, request: NextRequest, workspace: string | null, accountByok?: boolean, email?: string, displayName?: string) {
   let token: string | undefined;
   if (!workspace) {
     forbidCrossOrigin(request);
@@ -130,7 +130,8 @@ async function workspaceResponse(db: Database, request: NextRequest, workspace: 
   const thread = latest ? await store.thread(db.query, workspace, latest.id) : null;
   const result: Workspace = { mode: accountByok === undefined ? config().AI_MODE : "byok", conversations, settings, documents, thread,
     ai: await credentials.connection(db.query, workspace, accountByok),
-    account: email ? { email, ...await accountProfile(db.query, workspace) } : undefined };
+    webPreview: !!email && webChannel.privateWebPreview(),
+    account: email ? { email, displayName, ...await accountProfile(db.query, workspace) } : undefined };
   const response = json(result);
   if (token) response.cookies.set(workspaceCookieName(), token, {
     httpOnly: true, sameSite: "lax", secure: request.nextUrl.protocol === "https:" || process.env.VERCEL === "1",
@@ -181,6 +182,11 @@ async function streamReply(db: Database, workspace: string, id: string, request:
 
 type ReplyOptions = { accountByok?: boolean; locale?: "pt-BR" | "en-US"; examplesOnly?: boolean };
 
+function providerOperation<T>(db: Database, workspace: string, accountByok: boolean | undefined, operation: () => Promise<T>) {
+  return accountByok === true || (accountByok === undefined && config().AI_MODE !== "demo")
+    ? store.withAiLease(db.query, workspace, operation) : operation();
+}
+
 async function commitVisitorTurn(db: Database, workspace: string, id: string, lease: string, status: Workspace["conversations"][number]["status"],
   count: number, content: string, emit: (text: string) => void, signal: AbortSignal, options: ReplyOptions) {
   const [current, settings] = await Promise.all([
@@ -202,6 +208,7 @@ async function runAnswer(db: Database, workspace: string, question: string, sett
     if (!("handoff" in direct)) emit(direct.content);
     return { reply: direct, evidence: [], runtime: null };
   }
+  return providerOperation(db, workspace, options.accountByok, async () => {
   const runtime = options.examplesOnly ? demoRuntime : await credentials.runtimeFor(db.query, workspace, options.accountByok);
   const contextual = contextualQuery(question, history);
   const expanded = runtime.kind === "demo" ? extractiveQuery(contextual) : contextual;
@@ -214,22 +221,27 @@ async function runAnswer(db: Database, workspace: string, question: string, sett
   }
   const reply = await answer(question, evidence, settings, history, emit, signal, runtime, locale, search);
   return { reply, evidence, runtime };
+  });
 }
 
 async function upload(db: Database, workspace: string, request: NextRequest, accountByok?: boolean) {
   await store.chargeMutation(db, workspace, "upload", accountByok !== undefined);
-  const runtime = await credentials.runtimeFor(db.query, workspace, accountByok);
   const body = await boundedBody(request, LIMITS.uploadBytes + 8192);
   const form = await body.formData().catch(() => null);
   const file = form?.get("file");
   if (!(file instanceof File)) throw new AppError(400, "missing_file", "Select a document to import.");
   const document = await extract(file);
-  const existing = await db.query(`SELECT id FROM contextai.documents WHERE workspace = $1 AND digest = $2`,
-    [workspace, document.digest]);
-  if (existing.length) throw new AppError(409, "duplicate_file", "This document is already indexed.");
-  await store.chargeDocumentEmbeddings(db.query, document.passages.length, accountByok !== undefined ? workspace : undefined);
-  const vectors = await embeddings(document.passages.map((passage) => passage.content), "document", request.signal, runtime);
-  return json(await store.importDocument(db, workspace, document, vectors, vectorSpace(runtime)), 201);
+  return providerOperation(db, workspace, accountByok, async () => {
+    const runtime = await credentials.runtimeFor(db.query, workspace, accountByok);
+    const [{ duplicate, count }] = await db.query<{ duplicate: boolean; count: number }>(
+      `SELECT coalesce(bool_or(digest = $2), false) AS duplicate, count(*)::int AS count
+      FROM contextai.documents WHERE workspace = $1`, [workspace, document.digest]);
+    if (duplicate) throw new AppError(409, "duplicate_file", "This document is already indexed.");
+    if (count >= LIMITS.documents) throw new AppError(409, "library_full", "Remove a document before importing another.");
+    await store.chargeDocumentEmbeddings(db.query, document.passages.length, accountByok !== undefined ? workspace : undefined);
+    const vectors = await embeddings(document.passages.map((passage) => passage.content), "document", request.signal, runtime);
+    return json(await store.importDocument(db, workspace, document, vectors, vectorSpace(runtime)), 201);
+  });
 }
 
 async function verifyGemini(runtime: Runtime, signal: AbortSignal) {
@@ -271,15 +283,16 @@ async function dispatch(request: NextRequest, path: string[]) {
       return json(await handleAccountAction(await readJson(request, accountAction)));
     }
     const user = await verifiedAccount();
+    const name = user.user_metadata?.display_name;
+    const displayName = typeof name === "string" ? name.trim().slice(0, 60) : undefined;
     if (path.join("/") === "auth/account" && request.method === "GET") {
-      const name = user.user_metadata?.display_name;
-      return json({ email: user.email, name: typeof name === "string" ? name.slice(0, 60) : "" });
+      return json({ email: user.email, name: displayName ?? "" });
     }
     if (path[0] !== "private") throw new AppError(404, "not_found", "This endpoint does not exist.");
     const databaseConnection = await database();
     await ensureAccountIsolation(databaseConnection);
     const workspace = await privateWorkspace(databaseConnection, user.id);
-    return dispatchWorkspace(request, path.slice(1), scopedDatabase(databaseConnection, workspace), workspace, env.byok, user.email);
+    return dispatchWorkspace(request, path.slice(1), scopedDatabase(databaseConnection, workspace), workspace, env.byok, user.email, displayName);
   }
   const { AI_MODE: mode } = config();
   if (mode !== "demo" && (!loopbackHost.test(request.nextUrl.hostname) || !loopbackHost.test(request.headers.get("host") ?? ""))) {
@@ -291,38 +304,39 @@ async function dispatch(request: NextRequest, path: string[]) {
 
 async function dispatchWeb(request: NextRequest, path: string[]) {
   const [, channelId, action] = path;
-  if (path.length !== 3 || !z.uuid().safeParse(channelId).success || !webChannel.webDemoAllowed()) {
+  if (path.length !== 3 || !z.uuid().safeParse(channelId).success) {
     throw new AppError(404, "web_channel_missing", "This web channel is unavailable.");
   }
-  const db = await database();
+  const { db, workspace } = await webChannel.webAccess(request);
   if (action === "session" && request.method === "POST") {
     const { origin } = await readJson(request, z.object({ origin: webOrigin }).strict());
-    const { channel, token, conversation } = await webChannel.openVisitor(db, channelId, origin);
+    const { channel, token, conversation } = await webChannel.openVisitor(db, channelId, origin, workspace);
     return json({ token, ...await webChannel.visitorSnapshot(db.query, channel, conversation) }, 201);
   }
   if (!(action === "thread" && request.method === "GET") && !(action === "message" && request.method === "POST")) {
     throw new AppError(404, "not_found", "This endpoint does not exist.");
   }
   const { channel, id } = await webChannel.requireVisitor(db, channelId, request.headers.get("authorization"),
-    request.headers.get("x-contextai-parent"), request.method === "POST");
+    request.headers.get("x-contextai-parent"), request.method === "POST", workspace);
   if (action === "thread") return json(await webChannel.visitorSnapshot(db.query, channel, id));
   const { content, locale } = await readJson(request, messageSchema);
   const lease = randomUUID();
   const { status, count } = await store.reserveTurn(db, channel.workspace, id, lease);
   try {
+    if (workspace && status === "open") await store.chargeMutation(db, workspace, "chat", true);
     const saved = await commitVisitorTurn(db, channel.workspace, id, lease, status, count, content,
-      () => {}, request.signal, { examplesOnly: true, locale });
+      () => {}, request.signal, { examplesOnly: !workspace, accountByok: workspace ? true : undefined, locale });
     return json(await webChannel.visitorSnapshot(db.query, channel, saved));
   } finally { await store.releaseTurn(db.query, channel.workspace, id, lease).catch(() => {}); }
 }
 
 async function dispatchWorkspace(request: NextRequest, path: string[], db: Database, workspace: string | null,
-  accountByok?: boolean, email?: string) {
+  accountByok?: boolean, email?: string, displayName?: string) {
   const privateAccount = accountByok !== undefined;
   const mode = privateAccount ? "byok" : config().AI_MODE;
   const route = path.join("/");
   const method = request.method;
-  if (route === "workspace" && method === "GET") return workspaceResponse(db, request, workspace, accountByok, email);
+  if (route === "workspace" && method === "GET") return workspaceResponse(db, request, workspace, accountByok, email, displayName);
   if (!workspace) throw new AppError(401, "session_required", "Open the workspace to start a session.");
   if (path[0] === "ai" && mode === "demo") throw new AppError(404, "not_found", "This endpoint does not exist.");
   if (route === "ai/unlock" && method === "POST" && !privateAccount) {
@@ -350,24 +364,30 @@ async function dispatchWorkspace(request: NextRequest, path: string[], db: Datab
   }
   if (route === "ai/test" && method === "POST") {
     await store.chargeMutation(db, workspace, "chat", privateAccount);
-    await verifyGemini(await credentials.runtimeFor(db.query, workspace, accountByok), request.signal);
-    const checkedAt = new Date().toISOString();
-    if (mode === "byok") await credentials.markConnectionChecked(db.query, workspace, checkedAt);
-    return json({ checkedAt });
+    return providerOperation(db, workspace, accountByok, async () => {
+      await verifyGemini(await credentials.runtimeFor(db.query, workspace, accountByok), request.signal);
+      const checkedAt = new Date().toISOString();
+      if (mode === "byok") await credentials.markConnectionChecked(db.query, workspace, checkedAt);
+      return json({ checkedAt });
+    });
   }
   if (route === "ai/credential" && mode === "byok") {
     if (method === "DELETE") {
       await store.chargeMutation(db, workspace, "edit", privateAccount);
-      await credentials.removeCredential(db.query, workspace);
-      return json(await credentials.connection(db.query, workspace, accountByok));
+      return providerOperation(db, workspace, accountByok, async () => {
+        await credentials.removeCredential(db.query, workspace);
+        return json(await credentials.connection(db.query, workspace, accountByok));
+      });
     }
     if (method === "PUT") {
       const { key, model } = await readJson(request, credentialSchema);
       await store.chargeMutation(db, workspace, "chat", privateAccount);
-      const apiKey = key ?? (await credentials.localCredential(db.query, workspace, privateAccount)).key;
-      await verifyGemini(await googleRuntime(apiKey, model, configuredEmbeddingModel()), request.signal);
-      await credentials.saveCredential(db.query, workspace, apiKey, model);
-      return json(await credentials.connection(db.query, workspace, accountByok));
+      return providerOperation(db, workspace, accountByok, async () => {
+        const apiKey = key ?? (await credentials.localCredential(db.query, workspace, privateAccount)).key;
+        await verifyGemini(await googleRuntime(apiKey, model, privateAccount ? fixedByokEmbedding : configuredEmbeddingModel()), request.signal);
+        await credentials.saveCredential(db.query, workspace, apiKey, model);
+        return json(await credentials.connection(db.query, workspace, accountByok));
+      });
     }
   }
   if (route === "playground" && method === "POST") {
@@ -415,7 +435,7 @@ async function dispatchWorkspace(request: NextRequest, path: string[], db: Datab
   if (route === "documents" && method === "POST") return upload(db, workspace, request, accountByok);
   if (route === "documents/reindex" && method === "POST") {
     await store.chargeMutation(db, workspace, "upload", privateAccount);
-    return reindex(db, workspace, request.signal, accountByok);
+    return providerOperation(db, workspace, accountByok, () => reindex(db, workspace, request.signal, accountByok));
   }
   const [resource, id, action] = path;
   if (!z.uuid().safeParse(id).success || path.length > 3) {
@@ -433,7 +453,8 @@ async function dispatchWorkspace(request: NextRequest, path: string[], db: Datab
     if (action === "operator-reply" && method === "POST") {
       const { content } = await readJson(request, messageSchema);
       await store.chargeMutation(db, workspace, "edit", privateAccount);
-      return json(await store.operatorReply(db, workspace, id, content));
+      const operatorName = displayName && !displayName.includes("@") && !hasSecret(displayName) ? displayName : undefined;
+      return json(await store.operatorReply(db, workspace, id, content, operatorName));
     }
     if (action === "status" && method === "PATCH") {
       const { status } = await readJson(request, statusSchema);
