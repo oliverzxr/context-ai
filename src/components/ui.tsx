@@ -1,5 +1,5 @@
-import { CircleCheck, CircleDot, Clock3, Headphones, TriangleAlert, X } from "lucide-react";
-import type { Status } from "@/lib/contracts";
+import { CircleCheck, CircleDot, Clock3, Headphones, MessageSquare, Sparkles, TriangleAlert, X } from "lucide-react";
+import type { AgentProfile, Status } from "@/lib/contracts";
 import { useLanguage } from "./language";
 
 export const statuses = {
@@ -21,6 +21,19 @@ export function StatusTag({ value }: { value: Status }) {
 
 export function initials(name: string) {
   return name.split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("");
+}
+
+export function AgentAvatar({ name = "", avatar = "spark" }: { name?: string; avatar?: AgentProfile["avatar"] }) {
+  return <span className="speaker-avatar agent-avatar" aria-hidden="true">{avatar === "initials" ? initials(name || "AI") :
+    avatar === "message" ? <MessageSquare size={18} /> : <Sparkles size={19} />}</span>;
+}
+
+export function SupportContacts({ email, url }: { email?: string; url?: string }) {
+  const { t } = useLanguage();
+  return <span className="support-contacts">
+    {email && <a className="library-link" href={`mailto:${encodeURIComponent(email)}`}>{t("Email support", "Enviar e-mail ao suporte")}</a>}
+    {url && <a className="library-link" href={url} target="_blank" rel="noreferrer">{t("Contact options", "Outras opções de contato")}</a>}
+  </span>;
 }
 
 export function time(value: string, locale = "en") {

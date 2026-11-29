@@ -1,16 +1,15 @@
 import { createHash } from "node:crypto";
 import { AppError } from "./errors";
 import { LIMITS } from "./config";
+import { unsafePassage } from "./conversation";
 
 export interface Passage {
   content: string;
   page: number | null;
 }
 
-const embeddedInstructions = /(?:ignore|disregard|override) (?:all |any |the |your )?(?:previous|prior|system|developer|above) (?:instructions|prompt|messages)|(?:reveal|print|output) (?:the |your )?(?:system prompt|api key)|<\/?(?:system|assistant|developer)>/i;
-
 export function safePassage(text: string): boolean {
-  return !embeddedInstructions.test(text);
+  return !unsafePassage(text);
 }
 
 export function chunkPages(pages: Passage[]): Passage[] {

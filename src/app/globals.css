@@ -818,6 +818,24 @@ svg { flex: none; }
 .entry-form, .entry-access .import-error, .entry-access .connection-success { margin-top: 15px; }
 .entry-form .button, .entry-demo .button { justify-content: space-between; }
 .entry-form .button { width: 100%; }
+.agent-section { display: grid; min-width: 0; gap: 11px; padding-block: 9px 15px; border-bottom: 1px solid var(--line); }
+.agent-section legend { color: var(--text); font-size: 15px; font-weight: 650; }
+.agent-section .field { margin: 0; min-width: 0; }
+.agent-section select { max-width: 100%; }
+.agent-check { display: flex; align-items: center; gap: 8px; align-self: end; min-height: 37px; font-size: 13px; }
+.agent-check input { accent-color: var(--accent); }
+.support-contacts { display: flex; flex-wrap: wrap; gap: 10px; }
+.support-contacts:not(:empty) { margin-top: 7px; }
+button.drop-zone { width: 100%; color: var(--text); }
+button.drop-zone:hover:not([aria-disabled="true"]) { border-color: var(--accent); background: var(--hover); }
+.drop-description { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+[data-density="compact"] .conversation-item { gap: 9px; padding-block: 5px; }
+[data-density="compact"] .conversation-item .visitor-avatar { width: 30px; height: 30px; margin-top: 2px; }
+[data-density="compact"] .item-text { gap: 1px; }
+[data-density="compact"] .conversation-item .status-tag { margin-top: 1px; }
+[data-density="compact"] .message { gap: 8px; margin-bottom: 9px; }
+[data-density="compact"] .message .bubble { padding: 5px 8px; }
+[data-density="compact"] .messages { padding-block: 7px; }
 .entry-form input { min-height: 41px; }
 .entry-options, .account-actions { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin-top: 16px; }
 .entry-options button { padding-block: 3px; text-align: left; }

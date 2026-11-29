@@ -140,7 +140,8 @@ export function Library({ documents, upload, remove, busy, reindex, generative, 
     {canImport && <aside className="import-bay" aria-labelledby="import-title">
       <h2 id="import-title">{t("Add a source", "Adicionar fonte")}</h2>
       <p>{t("Import reference material the agent can cite.", "Importe materiais de referência que o agente pode citar.")}</p>
-      <div className="drop-zone" data-dragging={dragging} aria-busy={!!indexing}
+      <button type="button" className="drop-zone" data-dragging={dragging} aria-busy={!!indexing} aria-disabled={busy || !!indexing}
+        onClick={() => { if (!busy && !indexing) input.current?.click(); }}
         onDragEnter={(event) => {
           if (!event.dataTransfer.types.includes("Files")) return;
           event.preventDefault();
@@ -159,13 +160,13 @@ export function Library({ documents, upload, remove, busy, reindex, generative, 
         onDrop={drop}>
         <span className="import-symbol" aria-hidden="true"><Upload size={24} /></span>
         <strong>{indexing ? t("Indexing document…", "Indexando documento…") : t("Drop a file here", "Solte um arquivo aqui")}</strong>
-        <p>{indexing || t("PDF, TXT or Markdown · up to 2 MB", "PDF, TXT ou Markdown · até 2 MB")}</p>
-        <input ref={input} className="sr-only" tabIndex={-1} aria-label={t("Choose a knowledge document", "Selecionar documento")} type="file"
-          accept=".pdf,.txt,.md,.markdown" onChange={(event) => {
-            if (event.target.files) void importFile(event.target.files);
-            event.target.value = "";
-          }} />
-      </div>
+        <span className="drop-description">{indexing || t("PDF, TXT or Markdown · up to 2 MB", "PDF, TXT ou Markdown · até 2 MB")}</span>
+      </button>
+      <input ref={input} className="sr-only" tabIndex={-1} aria-label={t("Choose a knowledge document", "Selecionar documento")} type="file"
+        accept=".pdf,.txt,.md,.markdown" onChange={(event) => {
+          if (event.target.files) void importFile(event.target.files);
+          event.target.value = "";
+        }} />
       <p className="import-guidance"><BookOpen size={16} aria-hidden="true" /> {t("PDFs require selectable text and can have up to 25 pages.", "PDFs precisam ter texto selecionável e podem ter até 25 páginas.")}</p>
       {indexing && <p className="sr-only" role="status">{t(`Indexing ${indexing}`, `Indexando ${indexing}`)}</p>}
       {dropError && <p className="import-error" role="alert">{dropError}</p>}
@@ -204,12 +205,22 @@ export function AgentSettings({ initial, mode, busy, save, connection, updateCon
   const demo = mode === "demo";
   const [settings, change] = useState(initial);
   const [saving, setSaving] = useState(false);
-  const dirty = settings.name !== initial.name || settings.instructions !== initial.instructions || settings.autoHandoff !== initial.autoHandoff ||
-    settings.tone !== initial.tone || settings.replyLanguage !== initial.replyLanguage;
+  const [suggestions, setSuggestions] = useState(initial.profile?.suggestions?.join("\n") ?? "");
+  const [invalidSuggestions, setInvalidSuggestions] = useState(false);
+  const dirty = JSON.stringify(settings) !== JSON.stringify(initial) || suggestions !== (initial.profile?.suggestions?.join("\n") ?? "");
+  const profile = settings.profile ?? {};
+  const edit = (patch: Partial<NonNullable<Settings["profile"]>>) =>
+    change((current) => ({ ...current, profile: { ...current.profile, ...patch } }));
+  const fallback = profile.fallback ?? (settings.autoHandoff ? "automatic" : "message");
   async function submit(event: FormEvent) {
     event.preventDefault();
+    const questions = suggestions.split("\n").map((question) => question.trim()).filter(Boolean);
+    if (questions.length > 4 || questions.some((question) => question.length > 120)) {
+      setInvalidSuggestions(true);
+      return;
+    }
     setSaving(true);
-    try { await save(settings); }
+    try { await save({ ...settings, profile: { ...profile, suggestions: questions } }); }
     finally { setSaving(false); }
   }
   return <div className="settings-layout">
@@ -217,34 +228,64 @@ export function AgentSettings({ initial, mode, busy, save, connection, updateCon
       <div className="view-heading agent-view-heading"><Brand /><div><h2 id="agent-behavior">{t("Agent identity and behavior", "Identidade e comportamento")}</h2>
         <p>{t("Configure the agent that replies to visitors.", "Configure o agente que responde aos visitantes.")}</p></div></div>
       <form className="settings-form" onSubmit={submit} aria-busy={saving}>
-        <div className="field"><label htmlFor="agent-name">{t("Agent name", "Nome do agente")}</label>
-          <input id="agent-name" maxLength={32} required value={settings.name} readOnly={saving} onChange={(event) => change({ ...settings, name: event.target.value })} /></div>
-        {!demo && <div className="agent-options">
+        <fieldset className="agent-section"><legend>{t("Identity", "Identidade")}</legend>
+          <div className="agent-options">
+            <label className="field">{t("Agent name", "Nome do agente")}
+              <input maxLength={32} required value={settings.name} readOnly={saving} onChange={(event) => change({ ...settings, name: event.target.value })} /></label>
+            <label className="field">{t("Company name", "Nome da empresa")}<input value={profile.company ?? ""} maxLength={64} onChange={(event) => edit({ company: event.target.value })} /></label>
+            <label className="field">{t("Avatar", "Avatar")}<select value={profile.avatar ?? "spark"} onChange={(event) => edit({ avatar: event.target.value as typeof profile.avatar })}>
+              <option value="spark">{t("Spark", "Brilho")}</option><option value="message">{t("Message", "Mensagem")}</option><option value="initials">{t("Initials", "Iniciais")}</option>
+            </select></label>
+            <label className="agent-check"><input type="checkbox" checked={profile.introduce ?? false} onChange={(event) => edit({ introduce: event.target.checked })} />
+              {t("Introduce the agent on its first greeting", "Apresentar o agente no primeiro cumprimento")}</label>
+          </div>
+          <label className="field">{t("Welcome message", "Mensagem de boas-vindas")}<textarea value={profile.welcome ?? ""} maxLength={240} rows={2} onChange={(event) => edit({ welcome: event.target.value })} /></label>
+          <label className="field">{t("Suggested questions", "Sugestões de perguntas")}<textarea value={suggestions} maxLength={483} rows={3}
+            onChange={(event) => { setSuggestions(event.target.value); setInvalidSuggestions(false); }}
+            placeholder={t("One question per line, up to four", "Uma pergunta por linha, até quatro")} /></label>
+          {invalidSuggestions && <p className="import-error" role="alert">{t("Use up to four questions of 120 characters each.", "Use até quatro perguntas de 120 caracteres cada.")}</p>}
+        </fieldset>
+        <fieldset className="agent-section"><legend>{t("Response style", "Estilo das respostas")}</legend>
+          <div className="agent-options">
+          {!demo && <>
           <div className="field"><label htmlFor="agent-tone">{t("Reply tone", "Tom das respostas")}</label>
-            <select id="agent-tone" value={settings.tone ?? "concise"} disabled={saving} onChange={(event) =>
+            <select id="agent-tone" value={settings.tone === "concise" ? "professional" : settings.tone ?? "professional"} disabled={saving} onChange={(event) =>
               change({ ...settings, tone: event.target.value as Settings["tone"] })}>
-              {tones.map((value) => <option key={value} value={value}>{value === "concise" ? t("Concise", "Conciso") :
-                value === "friendly" ? t("Friendly", "Cordial") : t("Formal", "Formal")}</option>)}
+              {tones.filter((tone) => tone !== "concise").map((value) => <option key={value} value={value}>{value === "professional" ? t("Professional", "Profissional") :
+                value === "friendly" ? t("Friendly", "Amigável") : t("Formal", "Formal")}</option>)}
             </select></div>
+          <label className="field">{t("Detail", "Detalhamento")}<select value={profile.detail ?? "balanced"} onChange={(event) => edit({ detail: event.target.value as typeof profile.detail })}>
+            <option value="brief">{t("Brief", "Breve")}</option><option value="balanced">{t("Balanced", "Equilibrado")}</option><option value="detailed">{t("Detailed", "Detalhado")}</option>
+          </select></label></>}
           <div className="field"><label htmlFor="reply-language">{t("Reply language", "Idioma das respostas")}</label>
             <select id="reply-language" value={settings.replyLanguage ?? "auto"} disabled={saving} onChange={(event) =>
               change({ ...settings, replyLanguage: event.target.value as Settings["replyLanguage"] })}>
               {replyLanguages.map((value) => <option key={value} value={value}>{value === "auto" ?
                 t("Match visitor", "Idioma do visitante") : value === "pt-BR" ? "Português (Brasil)" : "English (US)"}</option>)}
             </select></div>
-        </div>}
+        </div>
         <div className="field"><div className="field-title"><label htmlFor="agent-instructions">{t("Reply instructions", "Instruções de resposta")}</label><span aria-hidden="true">{settings.instructions.length}/1200</span></div>
-          <textarea id="agent-instructions" rows={5} maxLength={1200} required value={settings.instructions} readOnly={saving}
+          <textarea id="agent-instructions" rows={4} maxLength={1200} value={settings.instructions} readOnly={saving}
+            placeholder={t("Optional. For example, use short sentences and explain unfamiliar terms.", "Opcional. Use frases curtas e explique termos pouco conhecidos.")}
             onChange={(event) => change({ ...settings, instructions: event.target.value })} aria-describedby="instructions-help" />
           <p id="instructions-help">{demo ? t("Saved instructions apply when a generative provider is enabled. Demo replies quote matching passages.", "As instruções se aplicam quando um provedor de IA generativa está ativo. A demonstração cita trechos da base.") :
             t("Set tone, language, or format. The agent must still cite the knowledge base.", "Defina tom, idioma ou formato. O agente continua citando a base de conhecimento.")}</p></div>
-        <label className="toggle-setting"><span className="small-icon"><Headphones size={17} aria-hidden="true" /></span>
-          <span><strong>{t("Automatic human handoff", "Encaminhamento humano automático")}</strong><small>{t("Queue the conversation when the agent lacks enough evidence.", "Encaminhe a conversa quando o agente não encontrar evidência suficiente.")}</small></span>
-          <input type="checkbox" checked={settings.autoHandoff} disabled={saving} onChange={(event) => change({ ...settings, autoHandoff: event.target.checked })} />
-          <span className="toggle-track" aria-hidden="true" />
-        </label>
+        </fieldset>
+        <fieldset className="agent-section"><legend>{t("Fallback and contact", "Contingência e contato")}</legend>
+          <label className="field">{t("When evidence is missing", "Quando faltar evidência")}<select value={fallback}
+            onChange={(event) => edit({ fallback: event.target.value as typeof profile.fallback })}>
+            <option value="automatic">{t("Send to human automatically", "Encaminhar automaticamente")}</option>
+            <option value="offer">{t("Offer a human operator", "Oferecer atendimento humano")}</option>
+            <option value="message">{t("Send a fallback message", "Enviar mensagem de contingência")}</option>
+          </select></label>
+          <label className="field">{t("Fallback message", "Mensagem de contingência")}<textarea value={profile.fallbackMessage ?? ""} rows={2} maxLength={400} onChange={(event) => edit({ fallbackMessage: event.target.value })} /></label>
+          <div className="agent-options">
+            <label className="field">{t("Support email", "E-mail de suporte")}<input type="email" value={profile.supportEmail ?? ""} maxLength={160} onChange={(event) => edit({ supportEmail: event.target.value })} /></label>
+            <label className="field">{t("Contact link (HTTPS)", "Link de contato (HTTPS)")}<input type="url" value={profile.contactUrl ?? ""} maxLength={350} onChange={(event) => edit({ contactUrl: event.target.value })} /></label>
+          </div>
+        </fieldset>
         <div className="settings-actions"><span>{dirty ? t("Unsaved changes", "Alterações não salvas") : t("Changes saved", "Alterações salvas")}</span>
-          <button className="button primary" type="submit" disabled={!dirty || !settings.name.trim() || !settings.instructions.trim() || busy || !connection.unlocked}>
+          <button className="button primary" type="submit" disabled={!dirty || !settings.name.trim() || busy || saving || !connection.unlocked}>
             {saving ? <LoaderCircle size={16} className="spin" aria-hidden="true" /> : <Check size={16} aria-hidden="true" />}
             {saving ? t("Saving…", "Salvando…") : t("Save settings", "Salvar configurações")}
           </button>
@@ -257,9 +298,11 @@ export function AgentSettings({ initial, mode, busy, save, connection, updateCon
         <h2 id="preview-heading">{t("Handoff preview", "Prévia do encaminhamento")}</h2><p>{t("See how your draft handles a question with no matching evidence.", "Veja o que acontece quando uma pergunta não encontra evidência na base.")}</p>
         <div className="preview-flow" role="status">
           <Brand /><div><strong>{settings.name.trim() || t("Support agent", "Agente de atendimento")}</strong><span>{t("No evidence found", "Nenhuma evidência encontrada")}</span></div>
-          <StatusTag value={settings.autoHandoff ? "waiting" : "open"} />
+          <StatusTag value={fallback === "automatic" ? "waiting" : "open"} />
         </div>
-        <p>{settings.autoHandoff ? t("The conversation moves to the human queue.", "A conversa entra na fila de atendimento humano.") : t("The conversation stays open for a follow-up.", "A conversa fica aberta para uma nova mensagem.")}</p>
+        <p>{fallback === "automatic" ? t("The conversation moves to the human queue.", "A conversa entra na fila de atendimento humano.") :
+          fallback === "offer" ? t("The conversation stays open until the visitor accepts.", "A conversa fica aberta até o visitante aceitar.") :
+            t("The conversation stays open for a follow-up.", "A conversa fica aberta para uma nova mensagem.")}</p>
       </section>
     </div>
   </div>;

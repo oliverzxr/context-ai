@@ -63,7 +63,9 @@ export function loadWorkspace() {
 
 export async function streamMessage(id: string, content: string, onDelta: (text: string) => void) {
   const response = await request(`conversations/${id}/reply`, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content }),
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+      content, locale: document.documentElement.lang === "pt-BR" ? "pt-BR" : "en-US",
+    }),
   });
   if (!response.body) throw new Error("The reply stream did not start.");
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();

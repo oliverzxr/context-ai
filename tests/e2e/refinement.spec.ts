@@ -71,7 +71,7 @@ test("previews the draft handoff rule without sending API requests", async ({ pa
   const preview = page.getByRole("region", { name: "Handoff preview" });
   await expect(preview).toContainText("Needs human");
   await page.getByLabel("Agent name").fill("Juniper");
-  await page.getByLabel("Automatic human handoff").uncheck();
+  await page.getByLabel("When evidence is missing").selectOption("message");
   await expect(preview).toContainText("Juniper");
   await expect(preview).toContainText("The conversation stays open");
   await expect(page.getByText("Unsaved changes")).toBeVisible();

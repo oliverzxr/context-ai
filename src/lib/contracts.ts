@@ -1,7 +1,27 @@
 export type Mode = "demo" | "gemini" | "byok";
 export const geminiModels = ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite"] as const;
-export const tones = ["concise", "friendly", "formal"] as const;
+export const tones = ["professional", "friendly", "formal", "concise"] as const;
 export const replyLanguages = ["auto", "pt-BR", "en-US"] as const;
+export const fallbackModes = ["automatic", "offer", "message"] as const;
+export const detailLevels = ["brief", "balanced", "detailed"] as const;
+export const agentAvatars = ["spark", "message", "initials"] as const;
+
+export interface AgentProfile {
+  company?: string;
+  avatar?: typeof agentAvatars[number];
+  welcome?: string;
+  introduce?: boolean;
+  suggestions?: string[];
+  detail?: typeof detailLevels[number];
+  fallback?: typeof fallbackModes[number];
+  fallbackMessage?: string;
+  supportEmail?: string;
+  contactUrl?: string;
+}
+
+export function fallbackMode(settings: Settings) {
+  return settings.profile?.fallback ?? (settings.autoHandoff ? "automatic" : "message");
+}
 
 export interface AiConnection {
   unlocked: boolean;
@@ -33,7 +53,7 @@ export interface ConversationEvent {
   createdAt: string;
 }
 export type Role = "visitor" | "agent" | "operator";
-export type Outcome = "grounded" | "insufficient";
+export type Outcome = "grounded" | "insufficient" | "offered" | "social" | "blocked";
 
 export interface Citation {
   id: string;
@@ -87,6 +107,7 @@ export interface Settings {
   autoHandoff: boolean;
   tone?: typeof tones[number];
   replyLanguage?: typeof replyLanguages[number];
+  profile?: AgentProfile;
 }
 
 export interface Metrics {

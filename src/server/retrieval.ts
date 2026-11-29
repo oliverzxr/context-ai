@@ -66,11 +66,12 @@ export interface Evidence extends Citation {
   score: number;
 }
 
-export async function retrieve(query: Query, workspace: string, question: string, signal?: AbortSignal, runtime: Runtime = demoRuntime) {
+export async function retrieve(query: Query, workspace: string, question: string, signal?: AbortSignal, runtime: Runtime = demoRuntime, examplesOnly = false) {
   const model = vectorSpace(runtime);
   const [{ indexed, incompatible }] = await query<{ indexed: number; incompatible: number }>(`
     SELECT count(*)::int AS indexed, count(*) FILTER (WHERE embedding_model <> $2)::int AS incompatible
-    FROM contextai.chunks WHERE workspace = $1`, [workspace, model]);
+    FROM contextai.chunks c JOIN contextai.documents d ON d.workspace = c.workspace AND d.id = c.document
+    WHERE c.workspace = $1 AND (NOT $3::boolean OR d.example)`, [workspace, model, examplesOnly]);
   if (incompatible) throw new AppError(409, "reindex_required", "Reindex your documents in Data before querying with a different embedding model.");
   if (!indexed) return [];
   const [vector] = await embeddings([question], "query", signal, runtime);
@@ -79,9 +80,9 @@ export async function retrieve(query: Query, workspace: string, question: string
       (1 - (c.embedding OPERATOR(extensions.<=>) $2::extensions.vector)) AS score
     FROM contextai.chunks c JOIN contextai.documents d
       ON d.workspace = c.workspace AND d.id = c.document
-    WHERE c.workspace = $1 AND c.embedding_model = $3
+    WHERE c.workspace = $1 AND c.embedding_model = $3 AND (NOT $4::boolean OR d.example)
     ORDER BY c.embedding OPERATOR(extensions.<=>) $2::extensions.vector, c.id
-    LIMIT 6`, [workspace, JSON.stringify(vector), model]);
+    LIMIT 6`, [workspace, JSON.stringify(vector), model, examplesOnly]);
   const words = keywords(question);
   return rows.filter((row) => safePassage(row.excerpt) && row.score >= (runtime.kind === "demo" ? 0.12 : 0.52) &&
     (runtime.kind !== "demo" || keywords(row.excerpt).some((word) => words.includes(word)))).slice(0, 4);

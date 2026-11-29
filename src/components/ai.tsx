@@ -157,9 +157,9 @@ export function Playground({ mode, settings, connection, openAgent }: {
     setPending(true);
     try {
       const history = turns.slice(-2).flatMap((turn) => [
-        { role: "visitor", content: turn.prompt }, { role: "agent", content: turn.run.content.slice(0, 1500) },
+        { role: "visitor", content: turn.prompt }, { role: "agent", content: turn.run.content.slice(0, 1500), outcome: turn.run.outcome },
       ]);
-      const run = await api<PlaygroundRun>("playground", "POST", { content: value, history,
+      const run = await api<PlaygroundRun>("playground", "POST", { content: value, history, locale: locale === "pt-BR" ? "pt-BR" : "en-US",
         settings: instructions?.trim() ? { ...settings, instructions: instructions.trim() } : undefined });
       setTurns((current) => [...current, { prompt: value, run }]);
       setPrompt("");
@@ -200,7 +200,7 @@ export function Playground({ mode, settings, connection, openAgent }: {
       <form className="ai-form playground-form" onSubmit={send}>
         {!ready && <p><button type="button" className="library-link" onClick={openAgent}>{t("Configure Gemini in Agent settings", "Configure o Gemini em Agente")}</button></p>}
         {!turns.length && <div className="trial-suggestions" role="group" aria-label={t("Suggested questions", "Perguntas sugeridas")}>
-          {(demo ? [
+          {(settings.profile?.suggestions?.length ? settings.profile.suggestions : demo ? [
             t("How many days do I have to return my order?", "Quanto tempo tenho para devolver meu pedido?"),
             t("What is the standard shipping time?", "Qual é o prazo da entrega padrão?"),
           ] : [

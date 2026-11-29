@@ -105,14 +105,17 @@ export async function createConversation(db: Database, workspace: string) {
 
 export async function settings(query: Query, workspace: string): Promise<Settings> {
   const [record] = await query<Settings>(
-    'SELECT name, instructions, auto_handoff AS "autoHandoff", tone, reply_language AS "replyLanguage" FROM contextai.workspaces WHERE id = $1', [workspace]);
+    'SELECT name, instructions, auto_handoff AS "autoHandoff", tone, reply_language AS "replyLanguage", agent_profile AS profile FROM contextai.workspaces WHERE id = $1', [workspace]);
   return record;
 }
 
 export async function saveSettings(query: Query, workspace: string, value: Settings) {
   await query(`UPDATE contextai.workspaces SET name = $2, instructions = $3, auto_handoff = $4,
-    tone = coalesce($5, tone), reply_language = coalesce($6, reply_language) WHERE id = $1`,
-    [workspace, value.name, value.instructions, value.autoHandoff, value.tone ?? null, value.replyLanguage ?? null]);
+    tone = coalesce($5, tone), reply_language = coalesce($6, reply_language),
+    agent_profile = CASE WHEN $7::jsonb IS NOT NULL THEN agent_profile || $7::jsonb
+      WHEN auto_handoff <> $4 THEN agent_profile - 'fallback' ELSE agent_profile END WHERE id = $1`,
+    [workspace, value.name, value.instructions, value.profile?.fallback ? value.profile.fallback === "automatic" : value.autoHandoff,
+      value.tone ?? null, value.replyLanguage ?? null, value.profile ? JSON.stringify(value.profile) : null]);
   return settings(query, workspace);
 }
 
@@ -195,7 +198,7 @@ export async function releaseTurn(query: Query, workspace: string, id: string, l
 }
 
 export async function saveTurn(db: Database, workspace: string, id: string, lease: string, question: string,
-  first: boolean, status: Status, reply: { content: string; outcome: Outcome; citations: Citation[] } | null) {
+  first: boolean, status: Status, reply: { content: string; outcome: Outcome; citations: Citation[]; handoff?: "automatic" | "requested" | null } | null) {
   return db.transaction(async (query) => {
     const rows = await query(`
       UPDATE contextai.conversations SET preview = $4, title = CASE WHEN $5 THEN $6 ELSE title END,
@@ -209,7 +212,10 @@ export async function saveTurn(db: Database, workspace: string, id: string, leas
       INSERT INTO contextai.messages (workspace, conversation, role, content, citations, outcome)
       VALUES ($1, $2, 'agent', $3, $4::jsonb, $5)`,
       [workspace, id, reply.content, JSON.stringify(reply.citations), reply.outcome]);
-    if (status === "waiting" && reply?.outcome === "insufficient") await recordEvent(query, workspace, id, "handoff_automatic");
+    if (status === "waiting" && reply) {
+      if (reply.handoff === "requested") await recordEvent(query, workspace, id, "handoff_manual");
+      else if (reply.outcome === "insufficient") await recordEvent(query, workspace, id, "handoff_automatic");
+    }
     return thread(query, workspace, id);
   });
 }
@@ -268,7 +274,7 @@ export async function metrics(query: Query, workspace: string, timeZone = "UTC")
       FROM contextai.conversations WHERE workspace = $1`, [workspace]),
     query<Pick<Metrics, "grounded" | "insufficient">>(`
       SELECT count(*) FILTER (WHERE outcome = 'grounded')::int AS grounded,
-        count(*) FILTER (WHERE outcome = 'insufficient')::int AS insufficient
+        count(*) FILTER (WHERE outcome IN ('insufficient', 'offered'))::int AS insufficient
       FROM contextai.messages WHERE workspace = $1`, [workspace]),
     query<Metrics["activity"][number]>(`
       SELECT to_char(days.day, 'YYYY-MM-DD') AS day, count(m.id)::int AS count

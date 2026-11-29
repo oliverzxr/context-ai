@@ -17,6 +17,10 @@ ALTER TABLE contextai.workspaces ADD COLUMN IF NOT EXISTS reply_language text NO
 ALTER TABLE contextai.workspaces ADD COLUMN IF NOT EXISTS owner_user_id uuid UNIQUE;
 ALTER TABLE contextai.workspaces ADD COLUMN IF NOT EXISTS workspace_name text NOT NULL DEFAULT 'My workspace';
 ALTER TABLE contextai.workspaces ADD COLUMN IF NOT EXISTS onboarding_hidden boolean NOT NULL DEFAULT false;
+ALTER TABLE contextai.workspaces ADD COLUMN IF NOT EXISTS agent_profile jsonb NOT NULL DEFAULT '{}';
+ALTER TABLE contextai.workspaces ALTER COLUMN name SET DEFAULT 'Assistente';
+ALTER TABLE contextai.workspaces ALTER COLUMN instructions SET DEFAULT '';
+ALTER TABLE contextai.workspaces ALTER COLUMN tone SET DEFAULT 'professional';
 
 CREATE TABLE IF NOT EXISTS contextai.pending_account_deletions (
   user_id uuid PRIMARY KEY,
@@ -98,11 +102,23 @@ CREATE TABLE IF NOT EXISTS contextai.messages (
   role text NOT NULL CHECK (role IN ('visitor', 'agent', 'operator')),
   content text NOT NULL,
   citations jsonb NOT NULL DEFAULT '[]',
-  outcome text CHECK (outcome IN ('grounded', 'insufficient')),
+  outcome text CHECK (outcome IN ('grounded', 'insufficient', 'offered', 'social', 'blocked')),
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (workspace, id),
   FOREIGN KEY (workspace, conversation) REFERENCES contextai.conversations(workspace, id) ON DELETE CASCADE
 );
+DO $outcomes$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conrelid = 'contextai.messages'::regclass
+      AND conname = 'messages_outcome_check' AND pg_get_constraintdef(oid) NOT LIKE '%offered%'
+  ) THEN
+    ALTER TABLE contextai.messages DROP CONSTRAINT messages_outcome_check;
+    ALTER TABLE contextai.messages ADD CONSTRAINT messages_outcome_check
+      CHECK (outcome IN ('grounded', 'insufficient', 'offered', 'social', 'blocked'));
+  END IF;
+END;
+$outcomes$;
 
 CREATE TABLE IF NOT EXISTS contextai.documents (
   workspace text NOT NULL REFERENCES contextai.workspaces(id) ON DELETE CASCADE,
@@ -182,7 +198,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON contextai.conversations, contextai.conve
   contextai.messages, contextai.documents, contextai.chunks, contextai.gemini_credentials,
   contextai.rate_limits TO contextai_runtime;
 GRANT SELECT ON contextai.workspaces TO contextai_runtime;
-GRANT UPDATE (name, instructions, auto_handoff, tone, reply_language, workspace_name, onboarding_hidden)
+GRANT UPDATE (name, instructions, auto_handoff, tone, reply_language, workspace_name, onboarding_hidden, agent_profile)
   ON contextai.workspaces TO contextai_runtime;
 DROP POLICY IF EXISTS account_scope ON contextai.workspaces;
 CREATE POLICY account_scope ON contextai.workspaces TO contextai_runtime

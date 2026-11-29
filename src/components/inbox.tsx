@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import {
   Archive, ArchiveRestore, ArrowDownLeft, ArrowLeft, ArrowUpRight, CalendarClock, ChevronDown, ChevronLeft, ChevronRight, CircleCheck,
-  FileText, Headphones, Inbox as InboxIcon, MessageSquare, PanelRight, Plus, Send, Sparkles, UserRound, X,
+  FileText, Headphones, Inbox as InboxIcon, MessageSquare, PanelRight, Plus, Send, UserRound, X,
 } from "lucide-react";
 import { statusTransitions, type Citation, type Conversation, type EventType, type Message, type Settings, type Status, type Thread } from "@/lib/contracts";
 import { useLanguage } from "./language";
-import { initials, shortDate, statuses, StatusTag, time } from "./ui";
+import { AgentAvatar, initials, shortDate, statuses, StatusTag, SupportContacts, time } from "./ui";
 import { usePreferences } from "./preferences";
 
 type Filter = "all" | Exclude<Status, "handling">;
@@ -129,10 +129,6 @@ function ConversationList({ conversations, thread, busy, search, select, create 
 
 type SourceSelection = { messageId: string; index: number };
 
-function AgentAvatar() {
-  return <span className="speaker-avatar agent-avatar" aria-hidden="true"><Sparkles size={19} /></span>;
-}
-
 function SourceCard({ source, active, onClick, label, compact }: {
   source: Citation; active: boolean; onClick: (button: HTMLButtonElement) => void; label?: string; compact?: boolean;
 }) {
@@ -150,8 +146,9 @@ function SourceCard({ source, active, onClick, label, compact }: {
   </button>;
 }
 
-function TranscriptMessage({ message, visitor, agent, active, pick, compact, handoff, busy }: {
+function TranscriptMessage({ message, visitor, agent, profile, active, pick, compact, handoff, busy }: {
   message: Message; visitor: string; agent: string; active?: SourceSelection;
+  profile?: Settings["profile"];
   pick: (selection: SourceSelection, trigger: HTMLButtonElement) => void;
   compact?: boolean; handoff?: () => void; busy?: boolean;
 }) {
@@ -168,7 +165,7 @@ function TranscriptMessage({ message, visitor, agent, active, pick, compact, han
       onClick={(event) => pick({ messageId: message.id, index }, event.currentTarget)}>{part}</button>;
   });
   return <article className={`message ${isVisitor ? "visitor" : isAgent ? "reply" : "operator"}`} id={`message-${message.id}`}>
-    {isVisitor ? <VisitorAvatar name={visitor} className="speaker-avatar" /> : isAgent ? <AgentAvatar /> :
+    {isVisitor ? <VisitorAvatar name={visitor} className="speaker-avatar" /> : isAgent ? <AgentAvatar name={agent} avatar={profile?.avatar} /> :
       <span className="speaker-avatar operator-avatar"><Headphones size={17} aria-hidden="true" /></span>}
     <div className="message-inner">
       <div className="message-meta">
@@ -178,9 +175,12 @@ function TranscriptMessage({ message, visitor, agent, active, pick, compact, han
         {message.createdAt && <time dateTime={message.createdAt}>{time(message.createdAt, locale)}</time>}
       </div>
       <div className="bubble">{content}</div>
-      {message.outcome === "insufficient" && <span className="reply-meta knowledge-gap">
+      {(message.outcome === "insufficient" || message.outcome === "offered") && <span className="reply-meta knowledge-gap">
         <Headphones size={14} aria-hidden="true" /> {t("Knowledge gap", "Evidência insuficiente")}
       </span>}
+      {message.outcome === "offered" && handoff && <button className="button secondary" type="button" disabled={busy}
+        onClick={handoff}>{t("Accept human support", "Aceitar atendimento humano")}</button>}
+      {(message.outcome === "offered" || message.outcome === "insufficient") && <SupportContacts email={profile?.supportEmail} url={profile?.contactUrl} />}
       {!!message.citations.length && <div className={compact ? "message-actions" : "message-sources"}>
         {message.citations.map((source, index) => <SourceCard key={`${source.id}-${index}`} source={source} compact={compact}
           label={compact ? undefined : t(`Source ${index + 1},`, `Fonte ${index + 1},`)}
@@ -367,11 +367,11 @@ InboxProps & { thread: Thread; back: () => void; contextOpen: boolean; setContex
     });
   }
 
-  const prompts = [
+  const prompts = settings.profile?.suggestions?.length ? settings.profile.suggestions : demo ? [
     t("How many days do I have to return an order?", "Quantos dias tenho para devolver um pedido?"),
     t("What is the standard shipping time?", "Qual é o prazo da entrega padrão?"),
     t("How do I report a damaged item?", "Como comunico um item danificado?"),
-  ];
+  ] : [];
   return <>
     <section className="thread-panel" aria-label={t("Conversation transcript", "Histórico da conversa")} id="conversation-transcript">
       <div className="thread-header">
@@ -407,19 +407,19 @@ InboxProps & { thread: Thread; back: () => void; contextOpen: boolean; setContex
           t("New conversation", "Nova conversa")}</div>
         {!thread.messages.length && !pending && <div className="thread-empty">
           <span className="empty-icon"><MessageSquare size={23} aria-hidden="true" /></span><h3>{t("Start a conversation", "Inicie uma conversa")}</h3>
-          <p>{t("Ask about a policy or product covered by your knowledge base.", "Pergunte sobre uma política ou produto da base de conhecimento.")}</p>
+          <p>{settings.profile?.welcome || t("Ask about a policy or product covered by your knowledge base.", "Pergunte sobre uma política ou produto da base de conhecimento.")}</p>
           {!demo && <button type="button" className="library-link" onClick={openLibrary}>{t("Open Data", "Abrir Dados")} <ArrowUpRight size={14} aria-hidden="true" /></button>}
-          {demo && <div className="prompt-list">{prompts.map((prompt) => <button type="button" key={prompt}
+          {!!prompts.length && <div className="prompt-list">{prompts.map((prompt) => <button type="button" key={prompt}
             onClick={() => void send(prompt, false)} disabled={busy}>{prompt}<ArrowUpRight size={14} aria-hidden="true" /></button>)}</div>}
         </div>}
-        {thread.messages.map((message) => <TranscriptMessage key={message.id} message={message} visitor={thread.visitor} agent={settings.name}
+        {thread.messages.map((message) => <TranscriptMessage key={message.id} message={message} visitor={thread.visitor} agent={settings.name} profile={settings.profile}
           active={active} pick={(next, button) => openEvidence(button, next)} compact={repeatedSource && message.id === lastAnswer?.id}
-          handoff={thread.status === "open" ? () => status("waiting") : undefined} busy={busy} />)}
+          handoff={thread.status === "open" && (message.outcome !== "offered" || message.id === lastAnswer?.id) ? () => status("waiting") : undefined} busy={busy} />)}
         {pending && <>
           <TranscriptMessage message={{ id: "pending", role: "visitor", content: pending.content, createdAt: "", outcome: null, citations: [] }}
             visitor={thread.visitor} agent={settings.name} pick={(next, button) => openEvidence(button, next)} />
           {pending.draft && <TranscriptMessage message={{ id: "stream", role: "agent", content: pending.draft, createdAt: "", outcome: null, citations: [] }}
-            visitor={thread.visitor} agent={settings.name} pick={(next, button) => openEvidence(button, next)} />}
+            visitor={thread.visitor} agent={settings.name} profile={settings.profile} pick={(next, button) => openEvidence(button, next)} />}
           <div role="status" className="thread-working"><AgentAvatar />{pending.draft ? t("Streaming reply…", "Enviando resposta…") : t("Sending message…", "Enviando mensagem…")}</div>
         </>}
       </div></div>

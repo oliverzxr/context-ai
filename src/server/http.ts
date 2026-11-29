@@ -3,28 +3,48 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { accountProfile, privateWorkspace, updateAccountProfile } from "./accounts";
 import { accountAction, handleAccountAction, requireAuthConfig, verifiedAccount } from "./auth";
-import { geminiModels, replyLanguages, supportStatuses, tones, type Message, type PlaygroundRun, type StreamEvent, type Workspace } from "@/lib/contracts";
+import { agentAvatars, detailLevels, fallbackModes, geminiModels, replyLanguages, supportStatuses, tones, type Message, type PlaygroundRun, type StreamEvent, type Workspace } from "@/lib/contracts";
 import { answer } from "./answer";
+import { contextualQuery, conversationalReply, hasSecret, replyLocale, unsafePassage } from "./conversation";
 import { config, LIMITS } from "./config";
 import { database, ensureAccountIsolation, scopedDatabase, type Database } from "./db";
 import { AppError, publicError } from "./errors";
 import { extract } from "./knowledge";
 import { embeddings, retrieve } from "./retrieval";
 import * as credentials from "./credentials";
-import { configuredEmbeddingModel, googleRuntime, vectorSpace, type Runtime } from "./provider";
+import { configuredEmbeddingModel, demoRuntime, googleRuntime, vectorSpace, type Runtime } from "./provider";
 import * as store from "./store";
 
 const sessionCookie = "contextai_session";
 const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
 const sessionId = (token: string) => createHash("sha256").update(token).digest("hex");
 const string = (max: number) => z.string().trim().min(1).max(max);
-const messageSchema = z.object({ content: string(LIMITS.messageLength) }).strict();
+const messageSchema = z.object({ content: string(LIMITS.messageLength).refine((text) => !hasSecret(text), "Remove the credential before sending."),
+  locale: z.enum(["pt-BR", "en-US"]).optional() }).strict();
 const statusSchema = z.object({ status: z.enum(supportStatuses) }).strict();
-const settingsSchema = z.object({ name: string(32), instructions: string(LIMITS.instructions), autoHandoff: z.boolean(),
-  tone: z.enum(tones).optional(), replyLanguage: z.enum(replyLanguages).optional() }).strict();
+const safeText = (max: number) => z.string().trim().max(max).refine((text) => !unsafePassage(text));
+const statusCopy = (max: number) => safeText(max).refine((text) =>
+  !/\b(?:encaminhei|transferi|encaminhada|transferida|transferred|sent (?:you|your conversation)|handed (?:you|over))\b/i.test(text));
+const safeUrl = z.string().max(350).refine((value) => {
+  if (!value) return true;
+  const url = URL.parse(value);
+  return url?.protocol === "https:" && !url.username && !url.password && !hasSecret(value);
+});
+const settingsSchema = z.object({ name: string(32).refine((value) => !unsafePassage(value)),
+  instructions: z.string().trim().max(LIMITS.instructions).refine((value) => !hasSecret(value)), autoHandoff: z.boolean(),
+  tone: z.enum(tones).optional(), replyLanguage: z.enum(replyLanguages).optional(),
+  profile: z.object({
+    company: safeText(64).optional(), avatar: z.enum(agentAvatars).optional(), welcome: statusCopy(240).optional(),
+    introduce: z.boolean().optional(), suggestions: z.array(safeText(120).min(1)).max(4).optional(),
+    detail: z.enum(detailLevels).optional(), fallback: z.enum(fallbackModes).optional(),
+    fallbackMessage: statusCopy(400).optional(), supportEmail: z.union([z.email().max(160), z.literal("")]).optional(),
+    contactUrl: safeUrl.optional(),
+  }).strict().optional(),
+}).strict();
 const credentialSchema = z.object({ key: string(256).optional(), model: z.enum(geminiModels) }).strict();
 const trialSchema = messageSchema.extend({
-  history: z.array(z.object({ role: z.enum(["visitor", "agent"]), content: string(LIMITS.messageLength) }).strict()).max(4).optional(),
+  history: z.array(z.object({ role: z.enum(["visitor", "agent"]), content: string(LIMITS.messageLength),
+    outcome: z.enum(["grounded", "insufficient", "offered", "social", "blocked"]).nullable().optional() }).strict()).max(4).optional(),
   settings: settingsSchema.optional(),
 }).strict();
 const json = (data: unknown, status = 200) => NextResponse.json(data, { status, headers: { "Cache-Control": "no-store" } });
@@ -116,7 +136,7 @@ async function workspaceResponse(db: Database, request: NextRequest, workspace: 
 }
 
 async function streamReply(db: Database, workspace: string, id: string, request: NextRequest, accountByok?: boolean) {
-  const { content } = await readJson(request, messageSchema);
+  const { content, locale } = await readJson(request, messageSchema);
   await store.chargeMutation(db, workspace, "chat", accountByok !== undefined);
   const lease = randomUUID();
   const { status, count } = await store.reserveTurn(db, workspace, id, lease);
@@ -129,14 +149,8 @@ async function streamReply(db: Database, workspace: string, id: string, request:
         if (!signal.aborted) sink.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
       };
       try {
-        const [current, settings] = await Promise.all([
-          store.thread(db.query, workspace, id), store.settings(db.query, workspace),
-        ]);
-        const reply = status === "open" ? await runAnswer(db, workspace, content, settings, current.messages,
-          (text) => send({ type: "delta", text }), signal, accountByok).then((run) => run.reply) : null;
-        signal.throwIfAborted();
-        const nextStatus = reply?.outcome === "insufficient" && settings.autoHandoff ? "waiting" : status;
-        const thread = await store.saveTurn(db, workspace, id, lease, content, count === 0, nextStatus, reply);
+        const thread = await commitVisitorTurn(db, workspace, id, lease, status, count, content,
+          (text) => send({ type: "delta", text }), signal, { accountByok, locale });
         send({ type: "done", thread });
       } catch (error) {
         if (!signal.aborted) {
@@ -155,14 +169,38 @@ async function streamReply(db: Database, workspace: string, id: string, request:
   });
 }
 
+type ReplyOptions = { accountByok?: boolean; locale?: "pt-BR" | "en-US"; examplesOnly?: boolean };
+
+async function commitVisitorTurn(db: Database, workspace: string, id: string, lease: string, status: Workspace["conversations"][number]["status"],
+  count: number, content: string, emit: (text: string) => void, signal: AbortSignal, options: ReplyOptions) {
+  const [current, settings] = await Promise.all([
+    store.thread(db.query, workspace, id), store.settings(db.query, workspace),
+  ]);
+  const reply = status === "open" ? (await runAnswer(db, workspace, content, settings, current.messages, emit, signal, options)).reply : null;
+  signal.throwIfAborted();
+  const saved = await store.saveTurn(db, workspace, id, lease, content, count === 0, reply?.handoff ? "waiting" : status, reply);
+  if (reply?.handoff) emit(reply.content);
+  return saved;
+}
+
 async function runAnswer(db: Database, workspace: string, question: string, settings: Workspace["settings"],
-  history: Message[], emit: (text: string) => void, signal: AbortSignal, accountByok?: boolean) {
-  const runtime = await credentials.runtimeFor(db.query, workspace, accountByok);
-  const preceding = history.findLast((message) => message.role === "visitor");
-  const followUp = /^(and |what about |how about |what if |e se |e para |e quanto )/i.test(question) && preceding;
-  const search = followUp ? `${question}\n${preceding.content}` : question;
-  const evidence = await retrieve(db.query, workspace, search, signal, runtime);
-  const reply = await answer(question, evidence, settings, history, emit, signal, runtime);
+  history: Message[], emit: (text: string) => void, signal: AbortSignal, options: ReplyOptions = {}) {
+  const locale = replyLocale(settings, question, history, options.locale);
+  const direct = conversationalReply(question, settings, history, locale);
+  if (direct) {
+    if (!("handoff" in direct)) emit(direct.content);
+    return { reply: direct, evidence: [], runtime: null };
+  }
+  const runtime = options.examplesOnly ? demoRuntime : await credentials.runtimeFor(db.query, workspace, options.accountByok);
+  const contextual = contextualQuery(question, history);
+  let search = contextual;
+  let evidence = await retrieve(db.query, workspace, search, signal, runtime, options.examplesOnly);
+  if (!evidence.length && (search !== question || (runtime.kind === "generative" && settings.profile?.company &&
+    /\b(?:program[am]?|selec[aã]o|process[eo]|etapas|stages)\b/i.test(question)))) {
+    search = search !== question ? question : `${question}\n${settings.profile?.company}`;
+    evidence = await retrieve(db.query, workspace, search, signal, runtime, options.examplesOnly);
+  }
+  const reply = await answer(question, evidence, settings, history, emit, signal, runtime, locale, search);
   return { reply, evidence, runtime };
 }
 
@@ -286,13 +324,15 @@ async function dispatchWorkspace(request: NextRequest, path: string[], db: Datab
     const payload = await readJson(request, trialSchema);
     await store.chargeMutation(db, workspace, "chat", privateAccount);
     const settings = payload.settings ?? await store.settings(db.query, workspace);
-    const history: Message[] = (payload.history ?? []).map(({ role, content }, index) =>
-      ({ id: String(index), role, content, citations: [], outcome: null, createdAt: "" }));
+    const history: Message[] = (payload.history ?? []).map(({ role, content, outcome }, index) =>
+      ({ id: String(index), role, content, citations: [], outcome: role === "agent" ? outcome ?? null : null, createdAt: "" }));
     const start = performance.now();
-    const { reply, evidence, runtime } = await runAnswer(db, workspace, payload.content, settings, history, () => {}, request.signal, accountByok);
-    const result: PlaygroundRun = { ...reply, evidence, simulatedHandoff: reply.outcome === "insufficient" && settings.autoHandoff,
-      generationModel: runtime.kind === "demo" ? "local-extractive" : runtime.provider.generationModel,
-      embeddingModel: runtime.kind === "demo" ? vectorSpace(runtime) : runtime.provider.embeddingModel,
+    const { reply, evidence, runtime } = await runAnswer(db, workspace, payload.content, settings, history, () => {}, request.signal,
+      { accountByok, locale: payload.locale });
+    const { handoff, ...response } = reply;
+    const result: PlaygroundRun = { ...response, evidence, simulatedHandoff: !!handoff,
+      generationModel: runtime?.kind === "generative" ? runtime.provider.generationModel : runtime ? "local-extractive" : "conversation-policy",
+      embeddingModel: runtime?.kind === "generative" ? runtime.provider.embeddingModel : runtime ? vectorSpace(runtime) : "none",
       latencyMs: Math.round(performance.now() - start) };
     return json(result);
   }

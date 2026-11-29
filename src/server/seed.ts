@@ -23,6 +23,8 @@ const examples = [
 ];
 
 export async function seedDemo(query: Query, workspace: string) {
+  await query(`UPDATE contextai.workspaces SET name = 'Milo', tone = 'friendly',
+    agent_profile = '{"company":"Fieldwork Supply","avatar":"spark"}'::jsonb WHERE id = $1`, [workspace]);
   const citations: Citation[] = [];
   for (const { name, text, pt } of examples) {
     const bilingualText = `${text}\n\n${pt}`;
