@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import type { Metrics } from "../../src/lib/contracts";
 
 async function open(page: Page, name?: string) {
-  await page.goto("/");
+  await page.goto("/demo");
   await expect(page.getByText("Demo mode", { exact: true })).toBeVisible();
   if (name) await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name, exact: true }).click();
 }

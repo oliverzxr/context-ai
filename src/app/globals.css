@@ -800,3 +800,43 @@ svg { flex: none; }
 @media (max-width: 850px) { .playground-layout { grid-template-columns: minmax(0,1fr); } }
 @media (max-width: 720px) { .nav { grid-template-columns: repeat(6,minmax(0,1fr)); } }
 @media (max-width: 460px) { .agent-options { grid-template-columns: minmax(0,1fr); } }
+
+.entry-shell, .account-shell { min-height: 100dvh; padding: 28px clamp(18px,5vw,78px); }
+.entry-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.entry-header .brand { width: fit-content; }
+.entry-header select { padding: 7px 10px; border: 1px solid var(--control); border-radius: 7px; background: var(--inset); color: var(--text); }
+.entry-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(305px, 390px); gap: clamp(35px, 9vw, 145px); align-items: center; max-width: 1120px; margin: clamp(55px, 13vh, 165px) auto 40px; }
+.entry-story h1 { max-width: 11ch; font-size: clamp(38px, 5.6vw, 74px); line-height: .99; font-weight: 660; letter-spacing: -.064em; }
+.entry-story > p { max-width: 45ch; margin-top: 21px; color: var(--muted); font-size: clamp(15px, 1.45vw, 19px); line-height: 1.6; }
+.entry-example { max-width: 460px; margin-top: clamp(25px, 4.5vh, 51px); border-block: 1px solid var(--divider); }
+.entry-example > div { display: grid; grid-template-columns: 37px minmax(0,1fr); align-items: center; gap: 11px; padding: 12px 0; }
+.entry-example > div + div { border-top: 1px solid var(--divider); }
+.entry-example-icon { display: grid; place-items: center; aspect-ratio: 1; color: var(--accent); border: 1px solid var(--selection-line); border-radius: 8px; background: var(--accent-surface); }
+.entry-example strong { color: var(--text); font-size: 14px; font-weight: 620; }
+.entry-example p, .entry-demo p { color: var(--muted); font-size: 13px; }
+.entry-access { padding: clamp(20px, 3.15vw, 35px); border: 1px solid var(--line); border-radius: 13px; background: var(--surface); }
+.entry-access h2, .account-shell > h1 { font-size: 26px; letter-spacing: -.035em; font-weight: 660; }
+.entry-form, .entry-access .import-error, .entry-access .connection-success { margin-top: 15px; }
+.entry-form .button, .entry-demo .button { justify-content: space-between; }
+.entry-form input { min-height: 41px; }
+.entry-options, .account-actions { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin-top: 16px; }
+.entry-options button { padding-block: 3px; text-align: left; }
+.entry-demo { display: grid; gap: 7px; margin-top: 23px; padding-top: 18px; border-top: 1px solid var(--line); }
+.entry-unavailable { display: flex; gap: 8px; align-items: flex-start; margin-top: 14px; color: var(--muted); }
+.entry-unavailable svg { color: var(--accent); flex: none; }
+.account-shell { max-width: 800px; margin-inline: auto; }
+.account-shell > h1 { margin: 20px 0 14px; }
+.account-panel .view-heading p { overflow-wrap: anywhere; }
+.account-actions { margin: 0; padding: 15px; }
+.account-delete { padding-top: 12px; }
+.onboarding { margin-bottom: 14px; }
+.onboarding-links { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(145px,100%),1fr)); gap: 8px; padding: 13px; }
+.onboarding-links button { justify-content: flex-start; white-space: normal; text-align: left; }
+.onboarding-links button svg { flex: none; color: var(--accent); }
+.workspace-profile-form { padding: 14px; }
+@media (max-width: 730px) {
+  .entry-grid { grid-template-columns: minmax(0,1fr); margin: 38px auto 15px; gap: 25px; }
+  .entry-story h1 { max-width: 16ch; }
+  .entry-example { display: none; }
+  .entry-story > p { margin-top: 12px; }
+}

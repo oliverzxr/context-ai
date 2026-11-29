@@ -75,6 +75,7 @@ async function smoke() {
   server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "--hostname", "localhost", "--port", "3214"], {
     stdio: "ignore",
     env: { ...process.env, AI_MODE: mode, DATABASE_URL: "", POSTGRES_URL: "", PUBLIC_DEMO: "false", VERCEL: "", DATA_DIRECTORY: "memory://",
+      CONTEXTAI_AUTH_ENABLED: "false",
       CONTEXTAI_LOCAL_ACCESS_TOKEN: ownerToken, CONTEXTAI_KEY_ENCRYPTION_KEY: randomBytes(32).toString("base64url"),
       GOOGLE_GENERATIVE_AI_API_KEY: mode === "gemini" ? key : "" },
   });

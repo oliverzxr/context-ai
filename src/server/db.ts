@@ -2,7 +2,7 @@ import { mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { Pool, type PoolClient, type PoolConfig } from "pg";
 import { config } from "./config";
-import { schema } from "./schema";
+import { accountIsolation, schema } from "./schema";
 import { supabaseCA } from "./supabase-ca";
 
 type Params = unknown[];
@@ -13,6 +13,7 @@ export interface Query {
 export interface Database {
   query: Query;
   transaction<T>(work: (query: Query) => Promise<T>): Promise<T>;
+  initializeAccountPolicies(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -30,7 +31,7 @@ export function postgresConnection(connectionString: string): PoolConfig {
   return { connectionString: url.href, ssl: { ca: supabaseCA, rejectUnauthorized: true } };
 }
 
-export async function openDatabase(url?: string, directory = "memory://"): Promise<Database> {
+export async function openDatabase(url?: string, directory = "memory://", accounts = false): Promise<Database> {
   if (url) {
     const pool = new Pool({ ...postgresConnection(url), max: 3, connectionTimeoutMillis: 5_000 });
     pool.on("error", () => console.error("ContextAI idle database connection failed."));
@@ -51,6 +52,12 @@ export async function openDatabase(url?: string, directory = "memory://"): Promi
           client.release();
         }
       },
+      async initializeAccountPolicies() {
+        await database.transaction(async (run) => {
+          await run("SELECT pg_advisory_xact_lock(719420026)");
+          await run(accountIsolation);
+        });
+      },
       close: () => pool.end(),
     };
     try {
@@ -58,6 +65,7 @@ export async function openDatabase(url?: string, directory = "memory://"): Promi
       await database.transaction(async (run) => {
         await run("SELECT pg_advisory_xact_lock(719420026)");
         await run(schema);
+        if (accounts) await run(accountIsolation);
       });
       return database;
     } catch (error) {
@@ -74,16 +82,44 @@ export async function openDatabase(url?: string, directory = "memory://"): Promi
   if (path !== "memory://") await mkdir(/* turbopackIgnore: true */ dirname(path), { recursive: true });
   const engine = await PGlite.create(path, { extensions: { vector } });
   await engine.exec(schema);
+  if (accounts) await engine.exec(accountIsolation);
   return {
     query: async <T>(statement: string, params?: Params) => (await engine.query<T>(statement, params)).rows,
     transaction: (work) => engine.transaction((tx) => work(
       async <T>(statement: string, params?: Params) => (await tx.query<T>(statement, params)).rows,
     )),
+    async initializeAccountPolicies() {
+      await engine.transaction(async (tx) => { await tx.exec(accountIsolation); });
+    },
     close: () => engine.close(),
   };
 }
 
-const processState = globalThis as typeof globalThis & { contextDatabase?: Promise<Database> };
+export function scopedDatabase(db: Database, workspace: string): Database {
+  function transaction<T>(work: (query: Query) => Promise<T>) {
+    return db.transaction(async (query) => {
+      await query("SET LOCAL ROLE contextai_runtime");
+      await query("SELECT set_config('contextai.workspace', $1, true)", [workspace]);
+      return work(query);
+    });
+  }
+  return {
+    query: (statement, params) => transaction((query) => query(statement, params)),
+    transaction,
+    initializeAccountPolicies: () => Promise.reject(new Error("Cannot initialize policies from a scoped database.")),
+    close: () => Promise.resolve(),
+  };
+}
+
+const processState = globalThis as typeof globalThis & { contextDatabase?: Promise<Database>; contextAccountIsolation?: Promise<void> };
+
+export function ensureAccountIsolation(db: Database) {
+  processState.contextAccountIsolation ??= db.initializeAccountPolicies().catch((error) => {
+    processState.contextAccountIsolation = undefined;
+    throw error;
+  });
+  return processState.contextAccountIsolation;
+}
 
 export function database(): Promise<Database> {
   const env = config();

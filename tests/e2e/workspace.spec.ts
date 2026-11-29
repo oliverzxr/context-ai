@@ -5,7 +5,7 @@ import type { Metrics, Workspace } from "../../src/lib/contracts";
 import { textPdf } from "../fixtures/text-pdf";
 
 async function ready(page: Page) {
-  await page.goto("/");
+  await page.goto("/demo");
   await expect(page.getByText("Demo mode")).toBeVisible();
 }
 

@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { openDatabase, type Database } from "@/server/db";
+import { openDatabase, scopedDatabase, type Database } from "@/server/db";
+import { accountProfile, privateWorkspace, purgeAccountData, updateAccountProfile } from "@/server/accounts";
 import { connection, decryptCredential, localCredential, saveCredential, unlockWorkspace } from "@/server/credentials";
 import { config } from "@/server/config";
 import { extract } from "@/server/knowledge";
@@ -12,7 +13,7 @@ const first = randomUUID();
 const second = randomUUID();
 beforeAll(async () => {
   vi.stubEnv("AI_MODE", "demo");
-  db = await openDatabase(process.env.CONTEXT_TEST_DATABASE_URL);
+  db = await openDatabase(process.env.CONTEXT_TEST_DATABASE_URL, "memory://", true);
   await store.newWorkspace(db, first);
   await store.newWorkspace(db, second);
 });
@@ -22,6 +23,33 @@ afterAll(async () => {
 });
 
 describe("workspace persistence", () => {
+  it("applies database-enforced account isolation and cascades account deletion", async () => {
+    const owner = randomUUID();
+    const otherOwner = randomUUID();
+    const owned = await privateWorkspace(db, owner);
+    const other = await privateWorkspace(db, otherOwner);
+    expect(await privateWorkspace(db, owner)).toBe(owned);
+    const alice = scopedDatabase(db, owned);
+    const bob = scopedDatabase(db, other);
+    const conversation = await store.createConversation(alice, owned);
+    await store.chargeMutation(alice, owned, "edit", true);
+    await updateAccountProfile(alice.query, owned, { workspaceName: "Private workspace" });
+    expect(await accountProfile(alice.query, owned)).toMatchObject({ workspaceName: "Private workspace" });
+    const doc = await extract(new File(["Private Lantern replacement kit CR123A"], "Private.txt"));
+    const document = await store.importDocument(alice, owned, doc, doc.passages.map(({ content }) => demoEmbedding(content)));
+    await expect(store.thread(bob.query, owned, conversation.id)).rejects.toMatchObject({ status: 404 });
+    await expect(store.indexedDocument(bob.query, owned, document.id)).rejects.toMatchObject({ status: 404 });
+    expect(await bob.query("SELECT id FROM contextai.conversations")).toEqual([]);
+    expect(await bob.query("SELECT id FROM contextai.chunks")).toEqual([]);
+    expect(await accountProfile(bob.query, owned)).toBeUndefined();
+    await expect(bob.query("INSERT INTO contextai.conversations (workspace, title) VALUES ($1, 'Blocked')", [owned])).rejects.toThrow();
+    await purgeAccountData(db, owner);
+    await expect(privateWorkspace(db, owner)).rejects.toMatchObject({ code: "account_deleting" });
+    expect(await alice.query("SELECT id FROM contextai.documents")).toEqual([]);
+    expect(await db.query("SELECT id FROM contextai.conversations WHERE workspace = $1", [owned])).toEqual([]);
+    expect(await db.query("SELECT bucket FROM contextai.rate_limits WHERE right(bucket, 65) = ':' || $1", [owned])).toEqual([]);
+  });
+
   it("indexes a document with pgvector and scopes semantic retrieval to its workspace", async () => {
     const document = await extract(new File(["The alpine lantern uses two CR123A batteries."], "Lantern.txt"));
     const vectors = document.passages.map(({ content }) => demoEmbedding(content));

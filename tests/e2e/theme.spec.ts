@@ -11,7 +11,7 @@ async function openSettings(page: Page) {
 }
 
 async function ready(page: Page) {
-  await page.goto("/");
+  await page.goto("/demo");
   await expect(page.getByText("Demo mode", { exact: true })).toBeVisible();
 }
 

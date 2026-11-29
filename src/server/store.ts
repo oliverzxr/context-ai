@@ -37,7 +37,7 @@ export async function newWorkspace(db: Database, workspace: string) {
   await db.transaction(async (query) => {
     if (env.PUBLIC_DEMO === "true") {
       await charge(query, "workspaces", 16, 3600);
-      await query("DELETE FROM contextai.workspaces WHERE created_at < now() - interval '7 days'");
+      await query("DELETE FROM contextai.workspaces WHERE owner_user_id IS NULL AND created_at < now() - interval '7 days'");
       await query("DELETE FROM contextai.rate_limits WHERE window_start < now() - interval '2 days'");
     }
     await query("INSERT INTO contextai.workspaces (id) VALUES ($1)", [workspace]);
@@ -45,9 +45,17 @@ export async function newWorkspace(db: Database, workspace: string) {
   });
 }
 
-export async function chargeMutation(db: Database, workspace: string, kind: "chat" | "upload" | "edit") {
+export async function chargeMutation(db: Database, workspace: string, kind: "chat" | "upload" | "edit", privateAccount = false) {
   const env = config();
   await db.transaction(async (query) => {
+    if (privateAccount) {
+      await charge(query, `private:${kind}:minute:${workspace}`, { chat: 4, upload: 2, edit: 30 }[kind], 60);
+      if (kind !== "edit") {
+        await charge(query, `private:${kind}:hour:${workspace}`, kind === "chat" ? 16 : 4, 3600);
+        await charge(query, `private:${kind}:day:${workspace}`, kind === "chat" ? 48 : 8, 86400);
+      }
+      return;
+    }
     await charge(query, `${kind}:${workspace}`, { chat: 12, upload: 4, edit: 30 }[kind], 60);
     if (env.PUBLIC_DEMO === "true" || env.AI_MODE !== "demo") {
       const hourly = env.AI_MODE === "demo" ? { chat: 240, upload: 10, edit: 500 } : { chat: 16, upload: 4, edit: 500 };
@@ -60,8 +68,9 @@ export async function chargeMutation(db: Database, workspace: string, kind: "cha
   });
 }
 
-export async function chargeDocumentEmbeddings(query: Query, passages: number) {
-  if (config().AI_MODE !== "demo") await charge(query, "global:document-passages:day", 96, 86400, passages);
+export async function chargeDocumentEmbeddings(query: Query, passages: number, privateWorkspace?: string) {
+  if (privateWorkspace) await charge(query, `private:document-passages:day:${privateWorkspace}`, 96, 86400, passages);
+  else if (config().AI_MODE !== "demo") await charge(query, "global:document-passages:day", 96, 86400, passages);
 }
 
 export const conversations = (query: Query, workspace: string) => query<Conversation>(`

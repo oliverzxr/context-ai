@@ -9,6 +9,14 @@ export interface AiConnection {
   generationModel: string | null;
   embeddingModel: string;
   checkedAt: string | null;
+  credentialHint?: string | null;
+  disabled?: boolean;
+}
+
+export interface WorkspaceAccount {
+  email: string;
+  workspaceName: string;
+  onboardingHidden: boolean;
 }
 export const supportStatuses = ["open", "waiting", "handling", "resolved"] as const;
 export type Status = typeof supportStatuses[number];
@@ -97,6 +105,7 @@ export interface Workspace {
   settings: Settings;
   documents: DocumentRecord[];
   ai: AiConnection;
+  account?: WorkspaceAccount;
 }
 
 export interface PlaygroundRun {

@@ -1,10 +1,12 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { accountProfile, privateWorkspace, updateAccountProfile } from "./accounts";
+import { accountAction, handleAccountAction, requireAuthConfig, verifiedAccount } from "./auth";
 import { geminiModels, replyLanguages, supportStatuses, tones, type Message, type PlaygroundRun, type StreamEvent, type Workspace } from "@/lib/contracts";
 import { answer } from "./answer";
 import { config, LIMITS } from "./config";
-import { database, type Database } from "./db";
+import { database, ensureAccountIsolation, scopedDatabase, type Database } from "./db";
 import { AppError, publicError } from "./errors";
 import { extract } from "./knowledge";
 import { embeddings, retrieve } from "./retrieval";
@@ -84,12 +86,12 @@ async function session(db: Database, request: NextRequest) {
   if (!token || !tokenPattern.test(token)) return null;
   const id = sessionId(token);
   const [row] = await db.query<{ id: string }>(`
-    SELECT id FROM contextai.workspaces WHERE id = $1
+    SELECT id FROM contextai.workspaces WHERE id = $1 AND owner_user_id IS NULL
       AND (NOT $2::boolean OR created_at >= now() - interval '7 days')`, [id, config().PUBLIC_DEMO === "true"]);
   return row?.id ?? null;
 }
 
-async function workspaceResponse(db: Database, request: NextRequest, workspace: string | null) {
+async function workspaceResponse(db: Database, request: NextRequest, workspace: string | null, accountByok?: boolean, email?: string) {
   let token: string | undefined;
   if (!workspace) {
     forbidCrossOrigin(request);
@@ -101,8 +103,9 @@ async function workspaceResponse(db: Database, request: NextRequest, workspace: 
     store.conversations(db.query, workspace), store.settings(db.query, workspace), store.documents(db.query, workspace),
   ]);
   const thread = conversations[0] ? await store.thread(db.query, workspace, conversations[0].id) : null;
-  const result: Workspace = { mode: config().AI_MODE, conversations, settings, documents, thread,
-    ai: await credentials.connection(db.query, workspace) };
+  const result: Workspace = { mode: accountByok === undefined ? config().AI_MODE : "byok", conversations, settings, documents, thread,
+    ai: await credentials.connection(db.query, workspace, accountByok),
+    account: email ? { email, ...await accountProfile(db.query, workspace) } : undefined };
   const response = json(result);
   if (token) response.cookies.set(sessionCookie, token, {
     httpOnly: true, sameSite: "lax", secure: request.nextUrl.protocol === "https:" || process.env.VERCEL === "1",
@@ -111,9 +114,9 @@ async function workspaceResponse(db: Database, request: NextRequest, workspace: 
   return response;
 }
 
-async function streamReply(db: Database, workspace: string, id: string, request: NextRequest) {
+async function streamReply(db: Database, workspace: string, id: string, request: NextRequest, accountByok?: boolean) {
   const { content } = await readJson(request, messageSchema);
-  await store.chargeMutation(db, workspace, "chat");
+  await store.chargeMutation(db, workspace, "chat", accountByok !== undefined);
   const lease = randomUUID();
   const { status, count } = await store.reserveTurn(db, workspace, id, lease);
   const controller = new AbortController();
@@ -129,7 +132,7 @@ async function streamReply(db: Database, workspace: string, id: string, request:
           store.thread(db.query, workspace, id), store.settings(db.query, workspace),
         ]);
         const reply = status === "open" ? await runAnswer(db, workspace, content, settings, current.messages,
-          (text) => send({ type: "delta", text }), signal).then((run) => run.reply) : null;
+          (text) => send({ type: "delta", text }), signal, accountByok).then((run) => run.reply) : null;
         signal.throwIfAborted();
         const nextStatus = reply?.outcome === "insufficient" && settings.autoHandoff ? "waiting" : status;
         const thread = await store.saveTurn(db, workspace, id, lease, content, count === 0, nextStatus, reply);
@@ -152,8 +155,8 @@ async function streamReply(db: Database, workspace: string, id: string, request:
 }
 
 async function runAnswer(db: Database, workspace: string, question: string, settings: Workspace["settings"],
-  history: Message[], emit: (text: string) => void, signal: AbortSignal) {
-  const runtime = await credentials.runtimeFor(db.query, workspace);
+  history: Message[], emit: (text: string) => void, signal: AbortSignal, accountByok?: boolean) {
+  const runtime = await credentials.runtimeFor(db.query, workspace, accountByok);
   const preceding = history.findLast((message) => message.role === "visitor");
   const followUp = /^(and |what about |how about |what if |e se |e para |e quanto )/i.test(question) && preceding;
   const search = followUp ? `${question}\n${preceding.content}` : question;
@@ -162,8 +165,9 @@ async function runAnswer(db: Database, workspace: string, question: string, sett
   return { reply, evidence, runtime };
 }
 
-async function upload(db: Database, workspace: string, request: NextRequest) {
-  await store.chargeMutation(db, workspace, "upload");
+async function upload(db: Database, workspace: string, request: NextRequest, accountByok?: boolean) {
+  await store.chargeMutation(db, workspace, "upload", accountByok !== undefined);
+  const runtime = await credentials.runtimeFor(db.query, workspace, accountByok);
   const body = await boundedBody(request, LIMITS.uploadBytes + 8192);
   const form = await body.formData().catch(() => null);
   const file = form?.get("file");
@@ -172,8 +176,7 @@ async function upload(db: Database, workspace: string, request: NextRequest) {
   const existing = await db.query(`SELECT id FROM contextai.documents WHERE workspace = $1 AND digest = $2`,
     [workspace, document.digest]);
   if (existing.length) throw new AppError(409, "duplicate_file", "This document is already indexed.");
-  await store.chargeDocumentEmbeddings(db.query, document.passages.length);
-  const runtime = await credentials.runtimeFor(db.query, workspace);
+  await store.chargeDocumentEmbeddings(db.query, document.passages.length, accountByok !== undefined ? workspace : undefined);
   const vectors = await embeddings(document.passages.map((passage) => passage.content), "document", request.signal, runtime);
   return json(await store.importDocument(db, workspace, document, vectors, vectorSpace(runtime)), 201);
 }
@@ -188,13 +191,13 @@ async function verifyGemini(runtime: Runtime, signal: AbortSignal) {
   if (result.finishReason === "error") throw new AppError(503, "provider_unavailable", "Gemini could not complete the connection test.");
 }
 
-async function reindex(db: Database, workspace: string, signal: AbortSignal) {
-  const runtime = await credentials.runtimeFor(db.query, workspace);
+async function reindex(db: Database, workspace: string, signal: AbortSignal, accountByok?: boolean) {
+  const runtime = await credentials.runtimeFor(db.query, workspace, accountByok);
   const model = vectorSpace(runtime);
   const rows = await db.query<{ id: string; content: string }>(`SELECT id, content FROM contextai.chunks
     WHERE workspace = $1 AND embedding_model <> $2 ORDER BY document, position LIMIT 96`, [workspace, model]);
   if (!rows.length) return json({ count: 0 });
-  await store.chargeDocumentEmbeddings(db.query, rows.length);
+  await store.chargeDocumentEmbeddings(db.query, rows.length, accountByok !== undefined ? workspace : undefined);
   const vectors = await embeddings(rows.map((row) => row.content), "document", signal, runtime);
   const updated = await db.query(`UPDATE contextai.chunks c SET embedding_model = $2, embedding = data.embedding::extensions.vector
     FROM jsonb_to_recordset($3::jsonb) AS data(id uuid, embedding text) WHERE c.workspace = $1 AND c.id = data.id
@@ -205,52 +208,85 @@ async function reindex(db: Database, workspace: string, signal: AbortSignal) {
 
 async function dispatch(request: NextRequest, path: string[]) {
   if (request.method !== "GET") forbidCrossOrigin(request);
+  if (path[0] === "auth" || path[0] === "private") {
+    const env = requireAuthConfig();
+    const inputOrigin = request.headers.get("origin");
+    const host = request.headers.get("host") ?? request.nextUrl.host;
+    if (host !== new URL(env.origin).host || (inputOrigin && inputOrigin !== env.origin)) {
+      throw new AppError(403, "account_origin_forbidden", "Open the canonical workspace URL to access your account.");
+    }
+    if (path.length === 1 && path[0] === "auth" && request.method === "POST") {
+      return json(await handleAccountAction(await readJson(request, accountAction)));
+    }
+    const user = await verifiedAccount();
+    if (path.join("/") === "auth/account" && request.method === "GET") return json({ email: user.email });
+    if (path[0] !== "private") throw new AppError(404, "not_found", "This endpoint does not exist.");
+    const databaseConnection = await database();
+    await ensureAccountIsolation(databaseConnection);
+    const workspace = await privateWorkspace(databaseConnection, user.id);
+    return dispatchWorkspace(request, path.slice(1), scopedDatabase(databaseConnection, workspace), workspace, env.byok, user.email);
+  }
   const { AI_MODE: mode } = config();
   if (mode !== "demo" && (!loopbackHost.test(request.nextUrl.hostname) || !loopbackHost.test(request.headers.get("host") ?? ""))) {
     throw new AppError(403, "local_only", "Generative workspaces are only available on a loopback address.");
   }
   const db = await database();
-  const workspace = await session(db, request);
+  return dispatchWorkspace(request, path, db, await session(db, request));
+}
+
+async function dispatchWorkspace(request: NextRequest, path: string[], db: Database, workspace: string | null,
+  accountByok?: boolean, email?: string) {
+  const privateAccount = accountByok !== undefined;
+  const mode = privateAccount ? "byok" : config().AI_MODE;
   const route = path.join("/");
   const method = request.method;
-  if (route === "workspace" && method === "GET") return workspaceResponse(db, request, workspace);
+  if (route === "workspace" && method === "GET") return workspaceResponse(db, request, workspace, accountByok, email);
   if (!workspace) throw new AppError(401, "session_required", "Open the workspace to start a session.");
   if (path[0] === "ai" && mode === "demo") throw new AppError(404, "not_found", "This endpoint does not exist.");
-  if (route === "ai/unlock" && method === "POST") {
+  if (route === "ai/unlock" && method === "POST" && !privateAccount) {
     const { token } = await readJson(request, z.object({ token: string(256) }).strict());
     await store.charge(db.query, "local-unlock:minute", 8, 60);
     await credentials.unlockWorkspace(db.query, workspace, token);
     return json(await credentials.connection(db.query, workspace));
   }
-  if (mode !== "demo") await credentials.requireLocalAccess(db.query, workspace);
+  if (mode !== "demo" && !privateAccount) await credentials.requireLocalAccess(db.query, workspace);
+  if (accountByok === false && path[0] === "ai") {
+    throw new AppError(403, "account_byok_disabled", "Gemini is unavailable for private workspaces on this instance.");
+  }
+  if (privateAccount && route === "profile" && method === "PATCH") {
+    const patch = await readJson(request, z.object({ workspaceName: string(48).optional(),
+      onboardingHidden: z.boolean().optional() }).strict());
+    await store.chargeMutation(db, workspace, "edit", privateAccount);
+    return json(await updateAccountProfile(db.query, workspace, patch));
+  }
   if (route === "ai/test" && method === "POST") {
-    await store.chargeMutation(db, workspace, "chat");
-    await verifyGemini(await credentials.runtimeFor(db.query, workspace), request.signal);
+    await store.chargeMutation(db, workspace, "chat", privateAccount);
+    await verifyGemini(await credentials.runtimeFor(db.query, workspace, accountByok), request.signal);
     return json({ checkedAt: new Date().toISOString() });
   }
   if (route === "ai/credential" && mode === "byok") {
     if (method === "DELETE") {
-      await store.chargeMutation(db, workspace, "edit");
+      await store.chargeMutation(db, workspace, "edit", privateAccount);
       await credentials.removeCredential(db.query, workspace);
-      return json(await credentials.connection(db.query, workspace));
+      return json(await credentials.connection(db.query, workspace, accountByok));
     }
     if (method === "PUT") {
       const { key, model } = await readJson(request, credentialSchema);
-      await store.chargeMutation(db, workspace, "chat");
-      const apiKey = key ?? (await credentials.localCredential(db.query, workspace)).key;
+      await store.chargeMutation(db, workspace, "chat", privateAccount);
+      const apiKey = key ?? (await credentials.localCredential(db.query, workspace, privateAccount)).key;
       await verifyGemini(await googleRuntime(apiKey, model, configuredEmbeddingModel()), request.signal);
       await credentials.saveCredential(db.query, workspace, apiKey, model);
-      return json(await credentials.connection(db.query, workspace));
+      return json(await credentials.connection(db.query, workspace, accountByok));
     }
   }
   if (route === "playground" && method === "POST") {
     const payload = await readJson(request, trialSchema);
-    await store.chargeMutation(db, workspace, "chat");
+    await store.chargeMutation(db, workspace, "chat", privateAccount);
     const settings = payload.settings ?? await store.settings(db.query, workspace);
     const history: Message[] = (payload.history ?? []).map(({ role, content }, index) =>
       ({ id: String(index), role, content, citations: [], outcome: null, createdAt: "" }));
     const start = performance.now();
-    const { reply, evidence, runtime } = await runAnswer(db, workspace, payload.content, settings, history, () => {}, request.signal);
+    const { reply, evidence, runtime } = await runAnswer(db, workspace, payload.content, settings, history, () => {}, request.signal, accountByok);
     const result: PlaygroundRun = { ...reply, evidence, simulatedHandoff: reply.outcome === "insufficient" && settings.autoHandoff,
       generationModel: runtime.kind === "demo" ? "local-extractive" : runtime.provider.generationModel,
       embeddingModel: runtime.kind === "demo" ? vectorSpace(runtime) : runtime.provider.embeddingModel,
@@ -260,20 +296,20 @@ async function dispatch(request: NextRequest, path: string[]) {
   if (route === "metrics" && method === "GET") return json(await store.metrics(db.query, workspace));
   if (route === "conversations" && method === "GET") return json(await store.conversations(db.query, workspace));
   if (route === "conversations" && method === "POST") {
-    await store.chargeMutation(db, workspace, "edit");
+    await store.chargeMutation(db, workspace, "edit", privateAccount);
     return json(await store.createConversation(db, workspace), 201);
   }
   if (route === "settings" && method === "GET") return json(await store.settings(db.query, workspace));
   if (route === "settings" && method === "PUT") {
     const payload = await readJson(request, settingsSchema);
-    await store.chargeMutation(db, workspace, "edit");
+    await store.chargeMutation(db, workspace, "edit", privateAccount);
     return json(await store.saveSettings(db.query, workspace, payload));
   }
   if (route === "documents" && method === "GET") return json(await store.documents(db.query, workspace));
-  if (route === "documents" && method === "POST") return upload(db, workspace, request);
+  if (route === "documents" && method === "POST") return upload(db, workspace, request, accountByok);
   if (route === "documents/reindex" && method === "POST") {
-    await store.chargeMutation(db, workspace, "upload");
-    return reindex(db, workspace, request.signal);
+    await store.chargeMutation(db, workspace, "upload", privateAccount);
+    return reindex(db, workspace, request.signal, accountByok);
   }
   const [resource, id, action] = path;
   if (!z.uuid().safeParse(id).success || path.length > 3) {
@@ -281,21 +317,21 @@ async function dispatch(request: NextRequest, path: string[]) {
   }
   if (resource === "documents" && !action && method === "GET") return json(await store.indexedDocument(db.query, workspace, id));
   if (resource === "documents" && !action && method === "DELETE") {
-    await store.chargeMutation(db, workspace, "edit");
+    await store.chargeMutation(db, workspace, "edit", privateAccount);
     await store.removeDocument(db.query, workspace, id);
     return new Response(null, { status: 204 });
   }
   if (resource === "conversations") {
     if (!action && method === "GET") return json(await store.thread(db.query, workspace, id));
-    if (action === "reply" && method === "POST") return streamReply(db, workspace, id, request);
+    if (action === "reply" && method === "POST") return streamReply(db, workspace, id, request, accountByok);
     if (action === "operator-reply" && method === "POST") {
       const { content } = await readJson(request, messageSchema);
-      await store.chargeMutation(db, workspace, "edit");
+      await store.chargeMutation(db, workspace, "edit", privateAccount);
       return json(await store.operatorReply(db, workspace, id, content));
     }
     if (action === "status" && method === "PATCH") {
       const { status } = await readJson(request, statusSchema);
-      await store.chargeMutation(db, workspace, "edit");
+      await store.chargeMutation(db, workspace, "edit", privateAccount);
       return json(await store.setStatus(db, workspace, id, status));
     }
   }

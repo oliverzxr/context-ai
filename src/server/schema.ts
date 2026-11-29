@@ -14,6 +14,14 @@ CREATE TABLE IF NOT EXISTS contextai.workspaces (
 ALTER TABLE contextai.workspaces ADD COLUMN IF NOT EXISTS local_access text;
 ALTER TABLE contextai.workspaces ADD COLUMN IF NOT EXISTS tone text NOT NULL DEFAULT 'concise';
 ALTER TABLE contextai.workspaces ADD COLUMN IF NOT EXISTS reply_language text NOT NULL DEFAULT 'auto';
+ALTER TABLE contextai.workspaces ADD COLUMN IF NOT EXISTS owner_user_id uuid UNIQUE;
+ALTER TABLE contextai.workspaces ADD COLUMN IF NOT EXISTS workspace_name text NOT NULL DEFAULT 'My workspace';
+ALTER TABLE contextai.workspaces ADD COLUMN IF NOT EXISTS onboarding_hidden boolean NOT NULL DEFAULT false;
+
+CREATE TABLE IF NOT EXISTS contextai.pending_account_deletions (
+  user_id uuid PRIMARY KEY,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
 
 CREATE TABLE IF NOT EXISTS contextai.gemini_credentials (
   workspace text PRIMARY KEY REFERENCES contextai.workspaces(id) ON DELETE CASCADE,
@@ -21,6 +29,7 @@ CREATE TABLE IF NOT EXISTS contextai.gemini_credentials (
   generation_model text NOT NULL,
   checked_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE contextai.gemini_credentials ADD COLUMN IF NOT EXISTS key_hint text;
 
 CREATE TABLE IF NOT EXISTS contextai.conversations (
   workspace text NOT NULL REFERENCES contextai.workspaces(id) ON DELETE CASCADE,
@@ -113,6 +122,7 @@ CREATE INDEX IF NOT EXISTS contextai_retrieval ON contextai.chunks (workspace, e
 CREATE INDEX IF NOT EXISTS contextai_document_chunks ON contextai.chunks (workspace, document);
 CREATE INDEX IF NOT EXISTS contextai_usage_window ON contextai.rate_limits (window_start);
 ALTER TABLE contextai.workspaces ENABLE ROW LEVEL SECURITY;
+ALTER TABLE contextai.pending_account_deletions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE contextai.gemini_credentials ENABLE ROW LEVEL SECURITY;
 ALTER TABLE contextai.conversations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE contextai.messages ENABLE ROW LEVEL SECURITY;
@@ -120,4 +130,46 @@ ALTER TABLE contextai.conversation_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE contextai.documents ENABLE ROW LEVEL SECURITY;
 ALTER TABLE contextai.chunks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE contextai.rate_limits ENABLE ROW LEVEL SECURITY;
+`;
+
+// Private queries run under a non-owner role and a transaction-local scope.
+export const accountIsolation = `
+DO $setup$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'contextai_runtime') THEN
+    CREATE ROLE contextai_runtime NOLOGIN NOINHERIT NOBYPASSRLS;
+  END IF;
+  IF NOT pg_has_role(current_user, 'contextai_runtime', 'MEMBER') THEN
+    EXECUTE format('GRANT contextai_runtime TO %I', current_user);
+  END IF;
+END;
+$setup$;
+GRANT USAGE ON SCHEMA contextai, extensions TO contextai_runtime;
+GRANT USAGE ON ALL SEQUENCES IN SCHEMA contextai TO contextai_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON contextai.conversations, contextai.conversation_events,
+  contextai.messages, contextai.documents, contextai.chunks, contextai.gemini_credentials,
+  contextai.rate_limits TO contextai_runtime;
+GRANT SELECT ON contextai.workspaces TO contextai_runtime;
+GRANT UPDATE (name, instructions, auto_handoff, tone, reply_language, workspace_name, onboarding_hidden)
+  ON contextai.workspaces TO contextai_runtime;
+DROP POLICY IF EXISTS account_scope ON contextai.workspaces;
+CREATE POLICY account_scope ON contextai.workspaces TO contextai_runtime
+  USING (id = current_setting('contextai.workspace', true) AND owner_user_id IS NOT NULL)
+  WITH CHECK (id = current_setting('contextai.workspace', true) AND owner_user_id IS NOT NULL);
+DO $policies$
+DECLARE relation text;
+BEGIN
+  FOREACH relation IN ARRAY ARRAY['conversations','conversation_events','messages','documents','chunks','gemini_credentials']
+  LOOP
+    EXECUTE format('DROP POLICY IF EXISTS account_scope ON contextai.%I', relation);
+    EXECUTE format('CREATE POLICY account_scope ON contextai.%I TO contextai_runtime USING
+      (workspace IN (SELECT id FROM contextai.workspaces)) WITH CHECK
+      (workspace IN (SELECT id FROM contextai.workspaces))', relation);
+  END LOOP;
+END;
+$policies$;
+DROP POLICY IF EXISTS account_scope ON contextai.rate_limits;
+CREATE POLICY account_scope ON contextai.rate_limits TO contextai_runtime USING
+  (right(bucket, 65) = ':' || current_setting('contextai.workspace', true))
+  WITH CHECK (right(bucket, 65) = ':' || current_setting('contextai.workspace', true));
 `;

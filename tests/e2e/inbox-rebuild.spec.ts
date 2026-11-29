@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 test("localizes the workspace and browses the seeded conversation queue", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/demo");
   await expect(page.getByText("Demo mode", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByLabel("Interface language").selectOption("pt-BR");

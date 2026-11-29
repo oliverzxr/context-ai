@@ -1,7 +1,8 @@
 import type { StreamEvent, Thread, Workspace } from "./contracts";
 
 async function request(path: string, init?: RequestInit) {
-  const response = await fetch(`/api/${path}`, { cache: "no-store", ...init });
+  const prefix = window.location.pathname === "/app" ? "private/" : "";
+  const response = await fetch(`/api/${prefix}${path}`, { cache: "no-store", ...init });
   if (!response.ok) {
     const body = await response.json().catch(() => null) as { error?: { message?: string } } | null;
     throw new Error(body?.error?.message ?? "The workspace could not complete that request.");

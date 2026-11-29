@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 test("fits the workspace and opens its evidence at every supported width", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/demo");
   await expect(page.getByText("Demo mode", { exact: true })).toBeVisible();
   const nav = page.getByRole("navigation", { name: "Workspace" });
   for (const width of [390, 768, 880, 1024, 1280, 1440, 1920]) {
@@ -33,7 +33,7 @@ test("fits the workspace and opens its evidence at every supported width", async
 });
 
 test("keeps playground responses and simulated handoffs out of support metrics", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/demo");
   await expect(page.getByText("Demo mode", { exact: true })).toBeVisible();
   const before = await (await page.request.get("/api/metrics")).json();
   await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Playground" }).click();
@@ -50,7 +50,7 @@ test("keeps playground responses and simulated handoffs out of support metrics",
 });
 
 test("opens the queue from the global search shortcut", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/demo");
   const nav = page.getByRole("navigation", { name: "Workspace" });
   await nav.getByRole("button", { name: "Insights", exact: true }).click();
   await page.keyboard.press("Control+k");
@@ -64,7 +64,7 @@ test("opens the queue from the global search shortcut", async ({ page }) => {
 
 test("persists the inbox preferences and previews indexed PDF passages", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 920 });
-  await page.goto("/");
+  await page.goto("/demo");
   const nav = page.getByRole("navigation", { name: "Workspace" });
   await nav.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByLabel("Display density").selectOption("compact");

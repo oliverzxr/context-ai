@@ -29,7 +29,7 @@ export function config() {
   if (publicDemo === "true" && !url) {
     throw new Error("Hosted ContextAI requires DATABASE_URL.");
   }
-  const mode = publicDemo === "true" ? "demo" : env.AI_MODE;
+  const mode = publicDemo === "true" || process.env.CONTEXTAI_AUTH_ENABLED === "true" ? "demo" : env.AI_MODE;
   if (mode === "gateway") throw new Error("ContextAI now uses the Google Gemini API directly.");
   if (mode === "gemini" && !env.GOOGLE_GENERATIVE_AI_API_KEY) {
     throw new Error("Real embeddings require GOOGLE_GENERATIVE_AI_API_KEY.");
@@ -39,6 +39,33 @@ export function config() {
     throw new Error("BYOK requires a local access token and an independent 32-byte encryption key.");
   }
   return { ...env, AI_MODE: mode, DATABASE_URL: url?.href, PUBLIC_DEMO: publicDemo };
+}
+
+const authEnv = z.object({
+  SUPABASE_URL: z.url(),
+  SUPABASE_PUBLISHABLE_KEY: z.string().min(20),
+  SUPABASE_SECRET_KEY: z.string().min(20),
+  CONTEXTAI_AUTH_ORIGIN: z.url(),
+});
+
+export function authConfig() {
+  if (process.env.CONTEXTAI_AUTH_ENABLED !== "true") return null;
+  const result = authEnv.safeParse(process.env);
+  if (!result.success) return null;
+  const auth = result.data;
+  const origin = new URL(auth.CONTEXTAI_AUTH_ORIGIN);
+  for (const url of [origin, new URL(auth.SUPABASE_URL)]) {
+    if (url.protocol !== "https:" && (url.protocol !== "http:" ||
+      !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))) {
+      return null;
+    }
+  }
+  const env = config();
+  if (origin.origin !== auth.CONTEXTAI_AUTH_ORIGIN || ((origin.protocol === "https:" || process.env.VERCEL === "1") &&
+    (origin.protocol !== "https:" || !env.DATABASE_URL))) return null;
+  const byok = process.env.CONTEXTAI_ACCOUNT_BYOK === "true";
+  return { ...auth, byok: byok && /^[A-Za-z0-9_-]{43}$/.test(env.CONTEXTAI_KEY_ENCRYPTION_KEY ?? ""),
+    origin: origin.origin, secure: origin.protocol === "https:" };
 }
 
 export const LIMITS = {
