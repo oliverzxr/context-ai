@@ -25,13 +25,28 @@ Conversation and document IDs are UUIDs. Message roles are `visitor`, `agent`, o
 
 The optional agent `profile` holds `company`, `avatar`, `welcome`, `introduce`, `suggestions`, `detail`, `fallback`, `fallbackMessage`, `supportEmail`, and `contactUrl`. The fallback values are `automatic`, `offer`, and `message`. Legacy settings without a profile still honor `autoHandoff`. Visitor replies and Playground calls accept an optional `locale` fallback for short messages.
 
-### Embedded demo
+### Embedded widget
 
 `GET` and `PUT /api/integrations/web` read or update allowed origins, activation and accent in the fictional admin workspace. `/embed/{channelId}` serves the iframe with a channel-specific framing policy. `POST /api/web/{channelId}/session` issues a visitor token for the provided origin. `GET /api/web/{channelId}/thread` and `POST /api/web/{channelId}/message` require that token as a bearer credential and the registered origin in `X-ContextAI-Parent`. The visitor addresses one session-bound conversation. Disabling the channel revokes its sessions.
 
+When the staging preview is explicitly enabled, manage the channel at `/api/private/integrations/web`. The iframe and each widget request also require the verified Supabase cookie for the owner of the channel. The allowed origins must share the staging hostname and protocol. The request uses that workspace's Gemini key and shares its quotas with the Inbox and Playground. Public anonymous Gemini channels are unavailable.
+
 In local Gemini modes, unlock the cookie session with `POST /api/ai/unlock` and the local owner token. Verified accounts use the private prefix without a local token. BYOK accepts `PUT /api/ai/credential` with a Gemini model and replacement key, and `DELETE /api/ai/credential` removes the saved key. `POST /api/ai/test` tests generation and embeddings. Connection metadata contains a masked suffix for new or replaced keys. `POST /api/documents/reindex` updates passages whose embedding space differs from the active configuration.
 
-With accounts enabled, `POST /api/auth` accepts the actions `signup`, `login`, `confirm`, `resend`, `recover`, `reset`, `logout` and `delete`. Signup and login use email and password. Verification uses an email and one-time code. Reset also accepts the new password. Deletion requires the email as `confirmation` and the current password. `GET /api/auth/account` returns the verified email. `PATCH /api/private/profile` accepts `workspaceName` or `onboardingHidden`.
+With accounts enabled, `POST /api/auth` accepts the actions below. A delivery response can include `resendAfter` in seconds. A rate limit uses the `Retry-After` header.
+
+| Action | Input |
+| --- | --- |
+| `signup`, `login` | `email`, `password` |
+| `resend`, `recover` | `email` |
+| `confirm`, `verify_recovery` | `email`, `code` |
+| `reset` | `password` and the temporary HttpOnly cookie issued by `verify_recovery` |
+| `save_profile` | `name` |
+| `change_password` | `currentPassword`, `password` and an authenticated session |
+| `logout` | Session cookie |
+| `delete` | Email as `confirmation` and the current `password` |
+
+`GET /api/auth/account` returns the verified profile and email. `PATCH /api/private/profile` accepts `workspaceName` or `onboardingHidden`. An operator reply may have a saved `operatorName` from the profile. Email addresses used for login are excluded from author identity.
 
 ## Streaming replies
 
@@ -43,7 +58,7 @@ With accounts enabled, `POST /api/auth` accepts the actions `signup`, `login`, `
 | `done` | `type`, `thread` | Replace provisional state with the committed thread. |
 | `error` | `type`, `error.code`, `error.message` | Discard provisional state. |
 
-A stream can end after a commit if the connection drops while transmitting `done`. Refetch the thread before retrying. Only one active turn per conversation can hold a write lease.
+A stream can end after a commit if the connection drops while transmitting `done`. Refetch the thread before retrying. Only one active turn per conversation can hold a write lease. Generative responses, indexing and credential operations share a separate workspace lease.
 
 ## Error responses
 

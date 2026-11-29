@@ -69,6 +69,9 @@ test("previews the draft handoff rule without sending API requests", async ({ pa
     if (new URL(request.url()).pathname.startsWith("/api/")) requests.push(request.method());
   });
   await page.getByLabel("Agent name").fill("Juniper");
+  const nameHeight = await page.getByLabel("Agent name").evaluate((input) => input.getBoundingClientRect().height);
+  const companyHeight = await page.getByRole("textbox", { name: /Company name/ }).evaluate((input) => input.getBoundingClientRect().height);
+  expect(nameHeight).toBe(companyHeight);
   const identity = page.getByRole("tab", { name: "Identity" });
   await identity.focus();
   await identity.press("ArrowRight");

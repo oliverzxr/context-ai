@@ -10,6 +10,8 @@
 - Arquivamento e restauração de conversas resolvidas com histórico preservado.
 - Insights no fuso do navegador, importação mais compacta e sugestões no Playground.
 - CI com verificação de banco nativo e suítes de navegador para demonstração e contas.
+- BYOK e prévia autenticada do widget habilitáveis separadamente em homologação. O build de staging recusa código desatualizado.
+- Um limite de operação de IA simultânea por workspace, abas acessíveis do agente e identificação persistida de respostas humanas.
 
 ## 0.1.0
 

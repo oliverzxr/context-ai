@@ -2,8 +2,7 @@
 
 [Português (Brasil)](README.md) · [Public demo](https://context-ai-flax.vercel.app) · [v1.0.0 candidate](docs/release-v1.md)
 
-[![CI on main](https://github.com/oliverzxr/context-ai/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/oliverzxr/context-ai/actions/workflows/ci.yml)
-[![MIT license](https://img.shields.io/badge/license-MIT-2563eb)](LICENSE)
+[MIT license](LICENSE) · [CI history](https://github.com/oliverzxr/context-ai/actions/workflows/ci.yml)
 
 ContextAI is a customer support inbox with inspectable evidence. The agent retrieves passages, cites its sources, and hands over a conversation when the knowledge base cannot answer. A human operator can take over, reply from the same inbox, or return control to the agent.
 
@@ -11,7 +10,7 @@ The published demo uses fictional data and extractive replies on Vercel Hobby an
 
 ![ContextAI inbox with a cited passage open](docs/screenshots/inbox.png)
 
-[Entry](docs/screenshots/entry.png) · [Onboarding](docs/screenshots/private-onboarding.png) · [Data](docs/screenshots/data.png) · [Insights](docs/screenshots/insights.png) · [Mobile evidence](docs/screenshots/mobile-evidence.png)
+[Entry](docs/screenshots/entry.png) · [Agent](docs/screenshots/agent.png) · [Insights](docs/screenshots/insights.png) · [Mobile recovery](docs/screenshots/recovery-mobile.png) · [Mobile inbox](docs/screenshots/mobile-inbox.png)
 
 ## Try it
 
@@ -32,7 +31,7 @@ Open [localhost:3000](http://localhost:3000) or go directly to [the demo inbox](
 
 To test private accounts, use a separate Supabase Free project. Enable Email authentication and confirmation. Set **Authentication → URL Configuration → Site URL** to your test origin. Include `{{ .Token }}` in the **Confirm signup** and **Reset password** templates. The app accepts codes in the form. Self-hosted development can use Mailpit. Supabase’s default hosted SMTP only sends to project team members, so external signup requires authorized SMTP and a deliverability check. [Setup guide](docs/account-setup.md) · [Supabase SMTP documentation](https://supabase.com/docs/guides/auth/auth-smtp)
 
-Set `CONTEXTAI_AUTH_ENABLED=true`, `CONTEXTAI_AUTH_ORIGIN`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, and `SUPABASE_SECRET_KEY` in Git-ignored `.env.local`. Public account hosting requires HTTPS and native PostgreSQL. The account BYOK flag is `CONTEXTAI_ACCOUNT_BYOK`. It requires a separate 32-byte base64url `CONTEXTAI_KEY_ENCRYPTION_KEY`. Verify and save a key in **Agent settings**. The local owner access token and environment Gemini key apply to legacy loopback-only modes. Private accounts use their own key for both generation and embeddings. [Gemini key setup](https://ai.google.dev/gemini-api/docs/api-key) · [Gemini plans](https://ai.google.dev/gemini-api/docs/pricing)
+Use the Git-ignored `.env.local` for the staging Supabase connection. Enable account BYOK and the owner-only widget preview independently through `.env.staging.local`. Save a key in **Agent settings → AI provider**. Private accounts use their workspace key for generation and for a fixed 768-dimensional Gemini Embedding 2 index. The legacy loopback modes use separate local data. [Staging setup and restart commands](docs/account-setup.md) · [Gemini key setup](https://ai.google.dev/gemini-api/docs/api-key) · [Gemini plans](https://ai.google.dev/gemini-api/docs/pricing)
 
 ## Architecture
 
@@ -82,4 +81,4 @@ The opt-in `npm run test:gemini -- --byok` exercises live RAG with synthetic doc
 
 ## Release limits
 
-The public demo uses lexical retrieval and extractive replies. Hosted email delivery, HTTPS sessions, native database CI and public BYOK activation are release checks. PDFs require selectable text. Document filtering provides partial prompt-injection resistance. Teams, Google OAuth and billing are outside this candidate. [Release checklist](docs/release-v1.md)
+The public demo uses lexical retrieval and extractive replies. Email confirmation and password recovery were verified manually against real Supabase and SMTP. Public signup, public BYOK and external generative chat remain disabled. The staging widget requires the owner's authenticated session on the loopback instance. PDFs require selectable text. Document filtering provides partial prompt-injection resistance. [Release checklist and test results](docs/release-v1.md)

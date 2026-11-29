@@ -1,9 +1,8 @@
 # ContextAI
 
-[English](README.en.md) · [Demonstração pública](https://context-ai-flax.vercel.app) · [Candidata v1.0.0](docs/release-v1.md)
+[English](README.en.md) · [Demonstração pública](https://context-ai-flax.vercel.app) · [Candidata v1.0.0](docs/release-v1.md) · [Guia técnico](docs/entrevista.md)
 
-[![CI na main](https://github.com/oliverzxr/context-ai/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/oliverzxr/context-ai/actions/workflows/ci.yml)
-[![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-2563eb)](LICENSE)
+[Licença MIT](LICENSE) · [Histórico de CI](https://github.com/oliverzxr/context-ai/actions/workflows/ci.yml)
 
 Inbox de atendimento com fontes consultáveis. O agente recupera passagens da base de conhecimento, cita as que usou e encaminha o atendimento quando falta evidência. Uma pessoa pode assumir a conversa, responder pelo próprio Inbox e devolver o atendimento ao agente.
 
@@ -11,7 +10,7 @@ A demonstração publicada roda em Vercel Hobby e Supabase Free com dados fictí
 
 ![Inbox do ContextAI com uma passagem de referência aberta](docs/screenshots/inbox.png)
 
-[Entrada](docs/screenshots/entry.png) · [Onboarding](docs/screenshots/private-onboarding.png) · [Dados](docs/screenshots/data.png) · [Insights](docs/screenshots/insights.png) · [Evidências no celular](docs/screenshots/mobile-evidence.png)
+[Entrada](docs/screenshots/entry.png) · [Agente](docs/screenshots/agent.png) · [Insights](docs/screenshots/insights.png) · [Recuperação no celular](docs/screenshots/recovery-mobile.png) · [Inbox no celular](docs/screenshots/mobile-inbox.png)
 
 ## Experimente
 
@@ -40,7 +39,7 @@ Abra [localhost:3000](http://localhost:3000) para ver a entrada ou [localhost:30
 | `CONTEXTAI_ACCOUNT_BYOK`, `CONTEXTAI_KEY_ENCRYPTION_KEY` | Ativam o BYOK por conta. A chave de criptografia é independente, com 32 bytes aleatórios em base64url. |
 | `CONTEXTAI_LOCAL_ACCESS_TOKEN`, `GOOGLE_GENERATIVE_AI_API_KEY` | Opções para os modos Gemini locais. A chave em variável de ambiente fica restrita ao modo legado de teste controlado. |
 
-Use o `.env.local` ignorado pelo Git. O [guia de configuração](docs/account-setup.md) cobre Supabase, templates de e-mail e homologação do BYOK. Os modelos de geração e de embeddings podem ser configurados separadamente. O Gemini Free tem cotas e condições por projeto. [Documentação da chave Gemini](https://ai.google.dev/gemini-api/docs/api-key) · [Preços e plano gratuito](https://ai.google.dev/gemini-api/docs/pricing)
+Use o `.env.local` ignorado pelo Git para as variáveis do Supabase e o `.env.staging.local` para habilitar separadamente BYOK e a prévia autenticada do widget. O modo BYOK mantém o modelo de embeddings e a dimensão fixos. O Gemini Free tem cotas e condições por projeto. [Configuração e comandos de homologação](docs/account-setup.md) · [Documentação da chave Gemini](https://ai.google.dev/gemini-api/docs/api-key) · [Preços e plano gratuito](https://ai.google.dev/gemini-api/docs/pricing)
 
 ## Arquitetura
 
@@ -67,8 +66,8 @@ flowchart LR
 - As respostas em streaming citam passagens numeradas. A aplicação valida os identificadores das citações e guarda trechos junto ao histórico. A cobertura de citações indica presença de evidência referenciada e não estima precisão factual.
 - Encaminhamento, atendimento humano, resolução e arquivamento registram eventos. O arquivamento preserva mensagens e métricas. Os gráficos agregam no fuso do navegador.
 - Cumprimentos, identidade e pedidos explícitos de atendimento usam a política local. Se faltar evidência para uma pergunta factual, o modo configurado encaminha, oferece atendimento ou envia uma mensagem. Uma oferta só muda a fila após a aceitação.
-- O widget compartilha o histórico com o Inbox. As origens autorizadas limitam a incorporação com CSP. O token da sessão autoriza a leitura e escrita de uma conversa. O widget usa respostas extrativas e fontes fictícias. Em hospedagem de demonstração, fica desativado por padrão via `CONTEXTAI_WEB_DEMO_ENABLED`.
-- A credencial BYOK é criptografada com AES-256-GCM e vinculada ao workspace. O navegador recebe estado e um identificador mascarado. A credencial do workspace alimenta geração e embeddings. Limites de consumo, upload e concorrência por conversa são aplicados no servidor.
+- O widget compartilha o histórico com o Inbox. CSP limita onde o iframe pode ser incorporado. O token autoriza um histórico e a prévia autenticada também exige a sessão do proprietário, em localhost. A demonstração local usa respostas extrativas e fontes fictícias. O widget da demonstração hospedada fica desativado por padrão.
+- A credencial BYOK é criptografada com AES-256-GCM e vinculada ao workspace. O navegador recebe estado e um identificador mascarado. A credencial do workspace alimenta geração e embeddings. O servidor aplica limites de requisições, tamanho, passagens e uma operação de IA simultânea por workspace.
 
 [Contrato da API](docs/api.md) · [Changelog](CHANGELOG.md) · [Licença MIT](LICENSE)
 
@@ -91,4 +90,4 @@ Os testes opt-in com Gemini usam a chave de um projeto gratuito em `.env.local`.
 
 ## Limites da candidata
 
-A demonstração usa recuperação lexical e respostas extrativas. Os fluxos de conta foram testados localmente com Supabase simulado. Entrega real de e-mail, configuração HTTPS e execução do CI nativo precisam ser verificadas na homologação. O BYOK público fica desativado por padrão. O suporte a arquivos PDF exige texto selecionável. O filtro de instruções embutidas oferece proteção parcial. [Critérios para publicar a v1.0.0](docs/release-v1.md)
+A demonstração usa recuperação lexical e respostas extrativas. Cadastro, SMTP e recuperação de senha foram homologados manualmente com Supabase real. Cadastro, BYOK e canal generativo públicos continuam bloqueados. PDFs exigem texto selecionável. O filtro de instruções embutidas oferece proteção parcial. [Resultados e critérios para publicar a v1.0.0](docs/release-v1.md)
