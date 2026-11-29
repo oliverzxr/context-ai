@@ -102,6 +102,9 @@ test("persists the inbox preferences and previews indexed PDF passages", async (
   await page.setViewportSize({ width: 1440, height: 920 });
   await page.goto("/demo");
   const nav = page.getByRole("navigation", { name: "Workspace" });
+  const row = page.locator(".conversation-item").first();
+  await expect(row).toBeVisible();
+  const comfortableHeight = await row.evaluate((element) => element.getBoundingClientRect().height);
   await nav.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByLabel("Display density").selectOption("compact");
   await page.getByLabel("Send messages with Enter").uncheck();
@@ -109,6 +112,7 @@ test("persists the inbox preferences and previews indexed PDF passages", async (
   await page.getByLabel("Default queue order").selectOption("oldest");
   await page.reload();
   await expect(page.locator(".app-shell")).toHaveAttribute("data-density", "compact");
+  expect(await row.evaluate((element) => element.getBoundingClientRect().height)).toBeLessThan(comfortableHeight - 8);
   await expect(page.getByRole("button", { name: "Close customer panel" })).toBeVisible();
   await expect(page.locator(".conversation-item").first()).toContainText("Finley Martin");
   const input = page.getByRole("textbox", { name: "Message as visitor" });

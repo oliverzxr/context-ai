@@ -24,7 +24,13 @@ export function getTheme(): ThemePreference {
 export const themeBootstrap = `(() => {
   const root = document.documentElement;
   let saved;
-  try { saved = localStorage.getItem(${JSON.stringify(themeKey)}); } catch {}
+  let language;
+  try {
+    saved = localStorage.getItem(${JSON.stringify(themeKey)});
+    language = localStorage.getItem("contextai-language");
+  } catch {}
+  root.lang = language === "en" || language === "pt-BR" ? language :
+    navigator.language.toLowerCase().startsWith("pt") ? "pt-BR" : "en";
   const preference = saved === "light" || saved === "system" ? saved : "dark";
   root.dataset.themePreference = preference;
   root.dataset.theme = preference === "light" || (preference === "system" &&

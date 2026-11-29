@@ -67,7 +67,7 @@
     if (!state.messages.length && !messages.has("welcome")) {
       const welcome = text("article", "", "message");
       welcome.append(text("div", profile.name, "speaker"));
-      if (profile.introduce) welcome.append(text("p", t(`I’m ${profile.name}, the support assistant.`, `Sou ${profile.name}, assistente de atendimento.`)));
+      if (profile.introduce && !profile.welcome) welcome.append(text("p", t(`I’m ${profile.name}, the support assistant.`, `Sou ${profile.name}, assistente de atendimento.`)));
       welcome.append(text("p", profile.welcome || t("Hi! How can I help?", "Olá! Como posso ajudar?")));
       transcript.append(welcome);
       messages.set("welcome", welcome);

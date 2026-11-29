@@ -20,6 +20,19 @@ test("embeds a cited chat on another origin and delivers an Inbox operator reply
   try {
   await page.goto("/demo");
   const nav = page.getByRole("navigation", { name: "Workspace" });
+  await nav.getByRole("button", { name: "Agent settings", exact: true }).click();
+  await page.getByLabel("Agent name").fill("Nina");
+  await page.getByLabel("Include the agent’s name in its first greeting").check();
+  await page.getByLabel("Welcome message").fill("Welcome to the Fieldwork support desk.");
+  await page.getByRole("button", { name: "Add suggestion" }).click();
+  await page.getByLabel("Suggestion 1", { exact: true }).fill("Which returns are accepted?");
+  await page.getByRole("button", { name: "Add suggestion" }).click();
+  await page.getByLabel("Suggestion 2", { exact: true }).fill("which returns are accepted?");
+  await page.getByRole("button", { name: "Save settings" }).click();
+  await expect(page.getByText(/Each question must be unique/)).toBeVisible();
+  await page.getByRole("button", { name: "Remove suggestion 2" }).click();
+  await page.getByRole("button", { name: "Save settings" }).click();
+  await expect(page.getByText("Agent settings saved.")).toBeVisible();
   await nav.getByRole("button", { name: "Integrations", exact: true }).click();
   await page.getByLabel("Enable web channel").check();
   await page.getByLabel("Allowed website origins").fill(`${baseURL}\n${external}`);
@@ -39,6 +52,9 @@ test("embeds a cited chat on another origin and delivers an Inbox operator reply
     await site.goto(external);
     await site.getByRole("button", { name: "Open support chat" }).click();
     const chat = site.frameLocator("iframe[title='Support chat']");
+    await expect(chat.getByText("Welcome to the Fieldwork support desk.", { exact: true })).toBeVisible();
+    await expect(chat.getByText(/I’m Nina, the support assistant/)).toHaveCount(0);
+    await expect(chat.getByRole("button", { name: "Which returns are accepted?" })).toBeVisible();
     const message = chat.getByRole("textbox", { name: "Your message" });
     await message.fill("Qual é o prazo de devolução?");
     await chat.getByRole("button", { name: "Send", exact: true }).click();

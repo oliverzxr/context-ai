@@ -1,10 +1,10 @@
 import { useRef, useState, type CSSProperties, type DragEvent, type FormEvent } from "react";
 import {
   BarChart3, BookOpen, Check, FileCode2, FileText, Headphones, Inbox, LoaderCircle,
-  RefreshCw, Search, Trash2, Upload,
+  MessageSquare, Plus, RefreshCw, Search, Trash2, Upload, X,
 } from "lucide-react";
-import { replyLanguages, tones, type AiConnection, type DocumentRecord, type IndexedDocument, type Metrics, type Mode, type Settings } from "@/lib/contracts";
-import { Brand, shortDate, StatusTag } from "./ui";
+import { replyLanguages, suggestionLimit, suggestionMaxLength, tones, validSuggestions, type AiConnection, type DocumentRecord, type IndexedDocument, type Metrics, type Mode, type Settings } from "@/lib/contracts";
+import { Brand, initials, shortDate, StatusTag } from "./ui";
 import { api } from "@/lib/client";
 import { useLanguage } from "./language";
 import { ConnectionPanel } from "./ai";
@@ -197,25 +197,38 @@ export function Library({ documents, upload, remove, busy, reindex, generative, 
   </div>;
 }
 
-export function AgentSettings({ initial, mode, busy, save, connection, updateConnection }: {
+export function AgentSettings({ initial, mode, busy, save, connection, updateConnection, workspaceName }: {
   initial: Settings; mode: Mode; busy: boolean; save: (settings: Settings) => Promise<boolean>;
-  connection: AiConnection; updateConnection: (value: AiConnection) => void;
+  connection: AiConnection; updateConnection: (value: AiConnection) => void; workspaceName: string;
 }) {
-  const { t } = useLanguage();
+  const { t, locale } = useLanguage();
   const demo = mode === "demo";
   const [settings, change] = useState(initial);
   const [saving, setSaving] = useState(false);
-  const [suggestions, setSuggestions] = useState(initial.profile?.suggestions?.join("\n") ?? "");
+  const nextSuggestion = useRef(initial.profile?.suggestions?.length ?? 0);
+  const [suggestions, setSuggestions] = useState(() => (initial.profile?.suggestions ?? []).map((value, id) => ({ id, value })));
   const [invalidSuggestions, setInvalidSuggestions] = useState(false);
-  const dirty = JSON.stringify(settings) !== JSON.stringify(initial) || suggestions !== (initial.profile?.suggestions?.join("\n") ?? "");
+  const dirty = JSON.stringify(settings) !== JSON.stringify(initial) ||
+    JSON.stringify(suggestions.map(({ value }) => value)) !== JSON.stringify(initial.profile?.suggestions ?? []);
   const profile = settings.profile ?? {};
   const edit = (patch: Partial<NonNullable<Settings["profile"]>>) =>
     change((current) => ({ ...current, profile: { ...current.profile, ...patch } }));
   const fallback = profile.fallback ?? (settings.autoHandoff ? "automatic" : "message");
+  const displayName = settings.name.trim() || t("Support agent", "Assistente");
+  const company = profile.company?.trim() || workspaceName;
+  const previewLocale = settings.replyLanguage === "pt-BR" ? "pt-BR" : settings.replyLanguage === "en-US" ? "en" : locale;
+  const introduction = previewLocale === "pt-BR" ? `Sou ${displayName}, assistente de atendimento de ${company}.` :
+    `I’m ${displayName}, the support assistant at ${company}.`;
+  const preview = profile.welcome?.trim() || (profile.introduce ? introduction + " " : "") +
+    (previewLocale === "pt-BR" ? "Olá! Como posso ajudar?" : "Hi! How can I help?");
+  const sections = [
+    ["agent-identity", t("Identity", "Identidade")], ["agent-style", t("Behavior", "Comportamento")],
+    ["agent-handoff", t("Human support", "Atendimento humano")], ["agent-provider", t("AI provider", "Provedor de IA")],
+  ];
   async function submit(event: FormEvent) {
     event.preventDefault();
-    const questions = suggestions.split("\n").map((question) => question.trim()).filter(Boolean);
-    if (questions.length > 4 || questions.some((question) => question.length > 120)) {
+    const questions = suggestions.map(({ value }) => value.trim());
+    if (!validSuggestions(questions)) {
       setInvalidSuggestions(true);
       return;
     }
@@ -223,29 +236,69 @@ export function AgentSettings({ initial, mode, busy, save, connection, updateCon
     try { await save({ ...settings, profile: { ...profile, suggestions: questions } }); }
     finally { setSaving(false); }
   }
+  const avatars = [
+    { key: "spark", label: "ContextAI", graphic: <Brand /> },
+    { key: "message", label: t("Chat bubble", "Balão de chat"), graphic: <MessageSquare size={20} aria-hidden="true" /> },
+    { key: "initials", label: t("Use initials", "Usar iniciais"), graphic: <span aria-hidden="true">{initials(displayName)}</span> },
+  ] as const;
   return <div className="settings-layout">
     <section className="settings-panel" aria-labelledby="agent-behavior">
       <div className="view-heading agent-view-heading"><Brand /><div><h2 id="agent-behavior">{t("Agent identity and behavior", "Identidade e comportamento")}</h2>
         <p>{t("Configure the agent that replies to visitors.", "Configure o agente que responde aos visitantes.")}</p></div></div>
-      <form className="settings-form" onSubmit={submit} aria-busy={saving}>
-        <fieldset className="agent-section"><legend>{t("Identity", "Identidade")}</legend>
+      <div className="agent-toolbar">
+        <nav aria-label={t("Agent settings sections", "Seções do agente")}>{sections.map(([id, label]) => <a className="library-link" key={id} href={`#${id}`}>{label}</a>)}</nav>
+        <div className="settings-actions">
+          <span>{dirty ? t("Unsaved changes", "Alterações não salvas") : t("Changes saved", "Alterações salvas")}</span>
+          <button className="button primary" type="submit" form="agent-form" disabled={!dirty || !settings.name.trim() || busy || saving || !connection.unlocked}>
+            {saving ? <LoaderCircle size={16} className="spin" aria-hidden="true" /> : <Check size={16} aria-hidden="true" />}
+            {saving ? t("Saving…", "Salvando…") : t("Save settings", "Salvar configurações")}
+          </button>
+        </div>
+      </div>
+      <form id="agent-form" className="settings-form" onSubmit={submit} aria-busy={saving}>
+        <fieldset className="agent-section" id="agent-identity"><legend>{t("Identity", "Identidade")}</legend>
           <div className="agent-options">
             <label className="field">{t("Agent name", "Nome do agente")}
               <input maxLength={32} required value={settings.name} readOnly={saving} onChange={(event) => change({ ...settings, name: event.target.value })} /></label>
-            <label className="field">{t("Company name", "Nome da empresa")}<input value={profile.company ?? ""} maxLength={64} onChange={(event) => edit({ company: event.target.value })} /></label>
-            <label className="field">{t("Avatar", "Avatar")}<select value={profile.avatar ?? "spark"} onChange={(event) => edit({ avatar: event.target.value as typeof profile.avatar })}>
-              <option value="spark">{t("Spark", "Brilho")}</option><option value="message">{t("Message", "Mensagem")}</option><option value="initials">{t("Initials", "Iniciais")}</option>
-            </select></label>
-            <label className="agent-check"><input type="checkbox" checked={profile.introduce ?? false} onChange={(event) => edit({ introduce: event.target.checked })} />
-              {t("Introduce the agent on its first greeting", "Apresentar o agente no primeiro cumprimento")}</label>
+            <label className="field">{t("Company name", "Nome da empresa")}<input value={profile.company ?? ""} maxLength={64} placeholder={workspaceName}
+              onChange={(event) => edit({ company: event.target.value })} aria-describedby="company-default" />
+              <small id="company-default">{t("Optional. Uses the workspace name when blank.", "Opcional. Usa o nome do workspace se estiver vazio.")}</small></label>
           </div>
-          <label className="field">{t("Welcome message", "Mensagem de boas-vindas")}<textarea value={profile.welcome ?? ""} maxLength={240} rows={2} onChange={(event) => edit({ welcome: event.target.value })} /></label>
-          <label className="field">{t("Suggested questions", "Sugestões de perguntas")}<textarea value={suggestions} maxLength={483} rows={3}
-            onChange={(event) => { setSuggestions(event.target.value); setInvalidSuggestions(false); }}
-            placeholder={t("One question per line, up to four", "Uma pergunta por linha, até quatro")} /></label>
-          {invalidSuggestions && <p className="import-error" role="alert">{t("Use up to four questions of 120 characters each.", "Use até quatro perguntas de 120 caracteres cada.")}</p>}
+          <fieldset className="agent-avatar-picker">
+            <legend>{t("Agent avatar", "Avatar do agente")}</legend>
+            {avatars.map(({ key, label, graphic }) => <label className="avatar-choice" key={key} title={label}>
+              <input className="sr-only" type="radio" name="agent-avatar" value={key} checked={(profile.avatar ?? "spark") === key}
+                onChange={() => edit({ avatar: key })} aria-label={label} />
+              {graphic}
+            </label>)}
+          </fieldset>
+          <label className="field">{t("Welcome message", "Mensagem de boas-vindas")}<textarea value={profile.welcome ?? ""} maxLength={240} rows={2}
+            placeholder={t("Hi! How can I help?", "Olá! Como posso ajudar?")} onChange={(event) => edit({ welcome: event.target.value })} /></label>
+          {profile.welcome?.trim() ?
+            <p className="agent-hint">{t("Your welcome message replaces the automatic introduction.", "Sua mensagem de boas-vindas substitui a apresentação automática.")}</p> :
+            <label className="agent-check"><input type="checkbox" checked={profile.introduce ?? false} onChange={(event) => edit({ introduce: event.target.checked })} />
+              {t("Include the agent’s name in its first greeting", "Incluir o nome do agente no primeiro cumprimento")}</label>}
+          <fieldset className="agent-suggestions">
+            <legend>{t("Suggested questions", "Sugestões de perguntas")}</legend>
+            <p>{t("Add up to four questions, 100 characters each.", "Adicione até quatro perguntas de 100 caracteres cada.")}</p>
+            {suggestions.map(({ id, value }, index) => <div className="suggestion-field" key={id}>
+              <label className="field"><span className="sr-only">{t(`Suggestion ${index + 1}`, `Sugestão ${index + 1}`)}</span>
+                <input maxLength={suggestionMaxLength} value={value} placeholder={t("What is your return policy?", "Qual é a política de devolução?")}
+                  onChange={(event) => {
+                    setInvalidSuggestions(false);
+                    setSuggestions((items) => items.map((item) => item.id === id ? { ...item, value: event.target.value } : item));
+                  }} /></label>
+              <button className="icon-button" type="button" aria-label={t(`Remove suggestion ${index + 1}`, `Remover sugestão ${index + 1}`)}
+                onClick={() => { setInvalidSuggestions(false); setSuggestions((items) => items.filter((item) => item.id !== id)); }}><X size={17} aria-hidden="true" /></button>
+            </div>)}
+            {suggestions.length < suggestionLimit && <button className="button secondary" type="button" onClick={() => {
+              const id = nextSuggestion.current++;
+              setSuggestions((items) => [...items, { id, value: "" }]);
+            }}><Plus size={16} aria-hidden="true" />{t("Add suggestion", "Adicionar sugestão")}</button>}
+            {invalidSuggestions && <p className="import-error" role="alert">{t("Each question must be unique, filled in and at most 100 characters.", "Preencha perguntas diferentes entre si, com até 100 caracteres cada.")}</p>}
+          </fieldset>
         </fieldset>
-        <fieldset className="agent-section"><legend>{t("Response style", "Estilo das respostas")}</legend>
+        <fieldset className="agent-section" id="agent-style"><legend>{t("Behavior", "Comportamento")}</legend>
           <div className="agent-options">
           {!demo && <>
           <div className="field"><label htmlFor="agent-tone">{t("Reply tone", "Tom das respostas")}</label>
@@ -271,29 +324,39 @@ export function AgentSettings({ initial, mode, busy, save, connection, updateCon
           <p id="instructions-help">{demo ? t("Saved instructions apply when a generative provider is enabled. Demo replies quote matching passages.", "As instruções se aplicam quando um provedor de IA generativa está ativo. A demonstração cita trechos da base.") :
             t("Set tone, language, or format. The agent must still cite the knowledge base.", "Defina tom, idioma ou formato. O agente continua citando a base de conhecimento.")}</p></div>
         </fieldset>
-        <fieldset className="agent-section"><legend>{t("Fallback and contact", "Contingência e contato")}</legend>
-          <label className="field">{t("When evidence is missing", "Quando faltar evidência")}<select value={fallback}
+        <fieldset className="agent-section" id="agent-handoff"><legend>{t("Human support", "Atendimento humano")}</legend>
+          <label className="field">{t("When the agent can’t answer", "Quando o agente não souber responder")}<select value={fallback}
             onChange={(event) => edit({ fallback: event.target.value as typeof profile.fallback })}>
             <option value="automatic">{t("Send to human automatically", "Encaminhar automaticamente")}</option>
             <option value="offer">{t("Offer a human operator", "Oferecer atendimento humano")}</option>
-            <option value="message">{t("Send a fallback message", "Enviar mensagem de contingência")}</option>
+            <option value="message">{t("Reply and keep the conversation open", "Responder e manter a conversa aberta")}</option>
           </select></label>
-          <label className="field">{t("Fallback message", "Mensagem de contingência")}<textarea value={profile.fallbackMessage ?? ""} rows={2} maxLength={400} onChange={(event) => edit({ fallbackMessage: event.target.value })} /></label>
-          <div className="agent-options">
-            <label className="field">{t("Support email", "E-mail de suporte")}<input type="email" value={profile.supportEmail ?? ""} maxLength={160} onChange={(event) => edit({ supportEmail: event.target.value })} /></label>
-            <label className="field">{t("Contact link (HTTPS)", "Link de contato (HTTPS)")}<input type="url" value={profile.contactUrl ?? ""} maxLength={350} onChange={(event) => edit({ contactUrl: event.target.value })} /></label>
-          </div>
+          <p className="agent-hint">{fallback === "automatic" ? t("The agent confirms that it sent the conversation to the support queue.", "O agente confirma que enviou a conversa para a fila humana.") :
+            fallback === "offer" ? t("The visitor chooses whether to join the human support queue.", "O visitante decide se quer entrar na fila humana.") :
+              t("The visitor receives a reply and can ask another question or request human support.", "O visitante recebe uma resposta e pode fazer outra pergunta ou pedir atendimento humano.")}</p>
+          <label className="field">{t("Optional reply", "Mensagem opcional")}<textarea value={profile.fallbackMessage ?? ""} rows={2} maxLength={400}
+            placeholder={t("I couldn’t find an answer to that question.", "Não encontrei uma resposta para essa pergunta.")} onChange={(event) => edit({ fallbackMessage: event.target.value })} /></label>
+          <details className="agent-contact" open={!!(profile.supportEmail || profile.contactUrl) || undefined}>
+            <summary>{t("Alternative contact options", "Opções de contato alternativo")}</summary>
+            <p className="agent-hint">{t("Visitors can use these options when the agent cannot answer.", "O visitante pode usar esses contatos quando o agente não souber responder.")}</p>
+            <div className="agent-options">
+              <label className="field">{t("Support email", "E-mail de suporte")}<input type="email" value={profile.supportEmail ?? ""} placeholder="suporte@example.com" maxLength={160} onChange={(event) => edit({ supportEmail: event.target.value })} /></label>
+              <label className="field">{t("Contact link (HTTPS)", "Link de contato (HTTPS)")}<input type="url" value={profile.contactUrl ?? ""} placeholder="https://example.com/contact" maxLength={350} onChange={(event) => edit({ contactUrl: event.target.value })} /></label>
+            </div>
+          </details>
         </fieldset>
-        <div className="settings-actions"><span>{dirty ? t("Unsaved changes", "Alterações não salvas") : t("Changes saved", "Alterações salvas")}</span>
-          <button className="button primary" type="submit" disabled={!dirty || !settings.name.trim() || busy || saving || !connection.unlocked}>
-            {saving ? <LoaderCircle size={16} className="spin" aria-hidden="true" /> : <Check size={16} aria-hidden="true" />}
-            {saving ? t("Saving…", "Salvando…") : t("Save settings", "Salvar configurações")}
-          </button>
-        </div>
       </form>
     </section>
     <div className="settings-secondary">
-      <ConnectionPanel mode={mode} connection={connection} update={updateConnection} />
+      <section id="agent-provider"><ConnectionPanel mode={mode} connection={connection} update={updateConnection} /></section>
+      <section className="handoff-preview" aria-labelledby="greeting-preview">
+        <h2 id="greeting-preview">{t("Chat preview", "Prévia do chat")}</h2>
+        <div className="greeting-preview">
+          <span className="avatar-choice">{avatars.find(({ key }) => key === (profile.avatar ?? "spark"))?.graphic}</span>
+          <div><strong>{displayName}</strong><small>{company}</small></div>
+        </div>
+        <p className="bubble" lang={profile.welcome?.trim() ? undefined : previewLocale}>{preview}</p>
+      </section>
       <section className="handoff-preview" aria-labelledby="preview-heading">
         <h2 id="preview-heading">{t("Handoff preview", "Prévia do encaminhamento")}</h2><p>{t("See how your draft handles a question with no matching evidence.", "Veja o que acontece quando uma pergunta não encontra evidência na base.")}</p>
         <div className="preview-flow" role="status">

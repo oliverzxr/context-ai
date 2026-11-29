@@ -12,7 +12,7 @@ const refresh = new Map();
 
 function member(user) {
   return { id: user.id, email: user.email, email_confirmed_at: user.confirmed ? new Date().toISOString() : undefined,
-    aud: "authenticated", role: "authenticated", app_metadata: {}, user_metadata: {}, created_at: user.created };
+    aud: "authenticated", role: "authenticated", app_metadata: {}, user_metadata: user.metadata ?? {}, created_at: user.created };
 }
 
 function session(user) {
@@ -69,7 +69,15 @@ async function route(req, res) {
     return send(200, {});
   }
   if (path === "/user" && principal) {
-    if (req.method === "PUT") principal.password = body.password;
+    if (req.method === "PUT") {
+      if (body.password) {
+        if (body.current_password && body.current_password !== principal.password) return fail(400, "invalid_credentials");
+        if (body.password === principal.password) return fail(422, "same_password");
+        if (body.password === "WeakFixturePassphrase2026") return fail(422, "weak_password");
+        principal.password = body.password;
+      }
+      if (body.data) principal.metadata = { ...principal.metadata, ...body.data };
+    }
     return send(200, member(principal));
   }
   if (path === "/logout" && req.method === "POST") {

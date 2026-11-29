@@ -1,6 +1,7 @@
 "use client";
 
 import { Code2, ExternalLink, LoaderCircle } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import type { WebChannel } from "@/lib/contracts";
 import { api, workspaceError } from "@/lib/client";
@@ -50,8 +51,11 @@ export function Integrations() {
       <div className="view-heading"><div><h2 id="web-title">{t("Web support channel", "Canal de atendimento web")}</h2>
         <p>{t("Embed a visitor chat on a website and answer from the Inbox.", "Incorpore um chat em um site e responda pelo Inbox.")}</p></div><Code2 size={21} aria-hidden="true" /></div>
       {!channel ? <div className="provider-note" role="status">{!error && <LoaderCircle className="spin" size={17} aria-label={t("Loading", "Carregando")} />}</div> :
-        !channel.available ? <p className="provider-note">{t("The public Gemini channel remains disabled. You can try the web channel with fictional data in the local demo.",
-          "O canal público com Gemini permanece desativado. Experimente o canal web com dados fictícios na demonstração local.")}</p> :
+        !channel.available ? <div className="provider-note web-instructions">
+          <p>{t("This instance keeps the web channel disabled. The local demo uses fictional data and calls no AI provider.",
+            "Esta instância mantém o canal web desativado. A demonstração local usa dados fictícios e não chama um provedor de IA.")}</p>
+          <Link href="/demo" className="button secondary">{t("Open the demo workspace", "Abrir workspace demonstrativo")}</Link>
+        </div> :
           <form className="ai-form workspace-profile-form" onSubmit={save}>
             <label className="agent-check"><input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
               {t("Enable web channel", "Ativar canal web")}</label>
@@ -84,7 +88,9 @@ export function Integrations() {
           <p>{t("Paste the snippet before the closing body tag on an allowed origin.", "Cole o código antes do fechamento de body em uma origem autorizada.")}</p>
           {channel?.origins.includes(base) && <a className="button secondary" href={`/company?channel=${channel.id}`} target="_blank" rel="noreferrer">
             {t("Open fictitious website", "Abrir site fictício")} <ExternalLink size={15} aria-hidden="true" /></a>}
-        </> : <p>{t("Enable the demo channel to generate the embed code.", "Ative o canal demonstrativo para gerar o código de incorporação.")}</p>}
+        </> : channel && <p>{channel.available ?
+          t("Enable and save the demo channel to generate the embed code.", "Ative e salve o canal demonstrativo para gerar o código de incorporação.") :
+          t("In the local demo, open Integrations, enable the channel, then open the fictitious site after saving.", "Na demonstração local, abra Integrações, ative o canal e abra o site fictício depois de salvar.")}</p>}
       </div>
     </section>
   </div>;

@@ -1,10 +1,10 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { accountProfile, privateWorkspace, updateAccountProfile } from "./accounts";
+import { accountProfile, completeOnboardingStep, privateWorkspace, updateAccountProfile } from "./accounts";
 import { accountAction, handleAccountAction, requireAuthConfig, verifiedAccount } from "./auth";
 import { workspaceCookieName } from "./auth-cookies";
-import { agentAvatars, detailLevels, fallbackModes, geminiModels, replyLanguages, supportStatuses, tones, workspaceMarks, type Message, type PlaygroundRun, type StreamEvent, type Workspace } from "@/lib/contracts";
+import { agentAvatars, detailLevels, fallbackModes, geminiModels, replyLanguages, suggestionLimit, suggestionMaxLength, supportStatuses, tones, validSuggestions, workspaceMarks, type Message, type PlaygroundRun, type Settings, type StreamEvent, type Workspace } from "@/lib/contracts";
 import { answer } from "./answer";
 import { contextualQuery, conversationalReply, extractiveQuery, hasSecret, replyLocale, unsafePassage } from "./conversation";
 import { config, LIMITS } from "./config";
@@ -36,7 +36,7 @@ const settingsSchema = z.object({ name: string(32).refine((value) => !unsafePass
   tone: z.enum(tones).optional(), replyLanguage: z.enum(replyLanguages).optional(),
   profile: z.object({
     company: safeText(64).optional(), avatar: z.enum(agentAvatars).optional(), welcome: statusCopy(240).optional(),
-    introduce: z.boolean().optional(), suggestions: z.array(safeText(120).min(1)).max(4).optional(),
+    introduce: z.boolean().optional(), suggestions: z.array(safeText(suggestionMaxLength).min(1)).max(suggestionLimit).refine(validSuggestions).optional(),
     detail: z.enum(detailLevels).optional(), fallback: z.enum(fallbackModes).optional(),
     fallbackMessage: statusCopy(400).optional(), supportEmail: z.union([z.email().max(160), z.literal("")]).optional(),
     contactUrl: safeUrl.optional(),
@@ -139,6 +139,12 @@ async function workspaceResponse(db: Database, request: NextRequest, workspace: 
   return response;
 }
 
+async function withWorkspaceCompany(db: Database, workspace: string, settings: Settings, privateAccount: boolean) {
+  if (!privateAccount || settings.profile?.company) return settings;
+  const { workspaceName } = await accountProfile(db.query, workspace);
+  return { ...settings, profile: { ...settings.profile, company: workspaceName === "My workspace" ? undefined : workspaceName } };
+}
+
 async function streamReply(db: Database, workspace: string, id: string, request: NextRequest, accountByok?: boolean) {
   const { content, locale } = await readJson(request, messageSchema);
   await store.chargeMutation(db, workspace, "chat", accountByok !== undefined);
@@ -180,7 +186,8 @@ async function commitVisitorTurn(db: Database, workspace: string, id: string, le
   const [current, settings] = await Promise.all([
     store.thread(db.query, workspace, id), store.settings(db.query, workspace),
   ]);
-  const reply = status === "open" ? (await runAnswer(db, workspace, content, settings, current.messages, emit, signal, options)).reply : null;
+  const reply = status === "open" ? (await runAnswer(db, workspace, content,
+    await withWorkspaceCompany(db, workspace, settings, options.accountByok !== undefined), current.messages, emit, signal, options)).reply : null;
   signal.throwIfAborted();
   const saved = await store.saveTurn(db, workspace, id, lease, content, count === 0, reply?.handoff ? "waiting" : status, reply);
   if (reply?.handoff) emit(reply.content);
@@ -264,7 +271,10 @@ async function dispatch(request: NextRequest, path: string[]) {
       return json(await handleAccountAction(await readJson(request, accountAction)));
     }
     const user = await verifiedAccount();
-    if (path.join("/") === "auth/account" && request.method === "GET") return json({ email: user.email });
+    if (path.join("/") === "auth/account" && request.method === "GET") {
+      const name = user.user_metadata?.display_name;
+      return json({ email: user.email, name: typeof name === "string" ? name.slice(0, 60) : "" });
+    }
     if (path[0] !== "private") throw new AppError(404, "not_found", "This endpoint does not exist.");
     const databaseConnection = await database();
     await ensureAccountIsolation(databaseConnection);
@@ -333,7 +343,7 @@ async function dispatchWorkspace(request: NextRequest, path: string[], db: Datab
     throw new AppError(403, "account_byok_disabled", "Gemini is unavailable for private workspaces on this instance.");
   }
   if (privateAccount && route === "profile" && method === "PATCH") {
-    const patch = await readJson(request, z.object({ workspaceName: string(48).optional(),
+    const patch = await readJson(request, z.object({ workspaceName: string(48).refine((value) => !unsafePassage(value)).optional(),
       onboardingHidden: z.boolean().optional(), workspaceMark: z.enum(workspaceMarks).optional() }).strict());
     await store.chargeMutation(db, workspace, "edit", privateAccount);
     return json(await updateAccountProfile(db.query, workspace, patch));
@@ -363,7 +373,7 @@ async function dispatchWorkspace(request: NextRequest, path: string[], db: Datab
   if (route === "playground" && method === "POST") {
     const payload = await readJson(request, trialSchema);
     await store.chargeMutation(db, workspace, "chat", privateAccount);
-    const settings = payload.settings ?? await store.settings(db.query, workspace);
+    const settings = await withWorkspaceCompany(db, workspace, payload.settings ?? await store.settings(db.query, workspace), privateAccount);
     const history: Message[] = (payload.history ?? []).map(({ role, content, outcome }, index) =>
       ({ id: String(index), role, content, citations: [], outcome: role === "agent" ? outcome ?? null : null, createdAt: "" }));
     const start = performance.now();
@@ -374,6 +384,7 @@ async function dispatchWorkspace(request: NextRequest, path: string[], db: Datab
       generationModel: runtime?.kind === "generative" ? runtime.provider.generationModel : runtime ? "local-extractive" : "conversation-policy",
       embeddingModel: runtime?.kind === "generative" ? runtime.provider.embeddingModel : runtime ? vectorSpace(runtime) : "none",
       latencyMs: Math.round(performance.now() - start) };
+    if (privateAccount) await completeOnboardingStep(db.query, workspace, "playground");
     return json(result);
   }
   if (route === "metrics" && method === "GET") {
@@ -394,7 +405,11 @@ async function dispatchWorkspace(request: NextRequest, path: string[], db: Datab
   if (route === "settings" && method === "PUT") {
     const payload = await readJson(request, settingsSchema);
     await store.chargeMutation(db, workspace, "edit", privateAccount);
-    return json(await store.saveSettings(db.query, workspace, payload));
+    return json(await db.transaction(async (query) => {
+      const saved = await store.saveSettings(query, workspace, payload);
+      if (privateAccount) await completeOnboardingStep(query, workspace, "agent");
+      return saved;
+    }));
   }
   if (route === "documents" && method === "GET") return json(await store.documents(db.query, workspace));
   if (route === "documents" && method === "POST") return upload(db, workspace, request, accountByok);

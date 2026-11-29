@@ -2,223 +2,202 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, BookOpen, CircleHelp, Headphones, LockKeyhole, MessageSquareText } from "lucide-react";
+import { ArrowRight, BookOpen, Headphones, MailCheck, MessageSquareText, ShieldCheck } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { meetsPasswordPolicy, otpMaxDigits, otpMinDigits } from "@/lib/auth-policy";
+import { AuthRequestError, authRequest, PasswordField, useAuthErrors } from "./auth-form";
 import { LanguageProvider, selectLanguage, useLanguage } from "./language";
 import { Brand } from "./ui";
 import { useThemeEnvironment } from "./theme";
 
-type AuthView = "login" | "signup" | "confirm" | "recover" | "reset";
+type AuthView = "login" | "signup" | "confirm" | "recover" | "recovery_code" | "reset";
+type AuthAction = Exclude<AuthView, "recovery_code"> | "verify_recovery" | "resend";
+const authPath = (view: AuthView) => view === "confirm" ? "/auth/verify" :
+  view === "recover" || view === "recovery_code" || view === "reset" ? "/auth/recovery" : "/";
+const cleanCode = (value: string) => value.replace(/[^0-9]/g, "").slice(0, otpMaxDigits);
 
-async function authRequest<T>(body?: object): Promise<T> {
-  const response = await fetch(body ? "/api/auth" : "/api/auth/account", {
-    cache: "no-store", method: body ? "POST" : "GET",
-    headers: body ? { "Content-Type": "application/json" } : undefined,
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error?.code ?? "auth_unavailable");
-  return result;
+export function Entry({ enabled, initial = "login", updated = false }: { enabled: boolean; initial?: AuthView; updated?: boolean }) {
+  return <LanguageProvider><EntryContent enabled={enabled} initial={initial} updated={updated} /></LanguageProvider>;
 }
 
-function useAuthErrors() {
-  const { t } = useLanguage();
-  return (error: unknown) => {
-    const code = error instanceof Error ? error.message : "";
-    if (code === "auth_rate_limited" || code === "rate_limited") return t("Too many attempts. Try again in a few minutes.", "Muitas tentativas. Tente novamente em alguns minutos.");
-    if (code === "auth_email_unverified") return t("Verify your email before signing in.", "Verifique seu e-mail antes de entrar.");
-    if (code === "auth_code_invalid") return t("The code expired or is invalid. Request a new one.", "O código expirou ou é inválido. Solicite outro.");
-    if (code === "auth_mail_unavailable") return t("This instance cannot send email to that address.", "Esta instância não pode enviar e-mail para esse endereço.");
-    if (code === "auth_delete_pending") return t("Workspace data was erased. Retry to finish deleting your account.", "Os dados do workspace foram excluídos. Tente novamente para concluir a exclusão da conta.");
-    if (code === "auth_confirmation_mismatch") return t("Enter the email address of this account.", "Digite o e-mail desta conta.");
-    if (code === "invalid_input" || code === "auth_password_rejected") return t("Check the fields. New passwords must have at least 12 characters and at most 72 bytes.", "Revise os campos. A nova senha deve ter pelo menos 12 caracteres e no máximo 72 bytes.");
-    if (code === "auth_rejected") return t("Check your email, password or code and try again.", "Confira o e-mail, a senha ou o código e tente novamente.");
-    return t("The account service is temporarily unavailable.", "O serviço de contas está temporariamente indisponível.");
-  };
-}
-
-export function Entry({ enabled, initial = "login" }: { enabled: boolean; initial?: AuthView }) {
-  return <LanguageProvider><EntryContent enabled={enabled} initial={initial} /></LanguageProvider>;
-}
-
-function EntryContent({ enabled, initial }: { enabled: boolean; initial: AuthView }) {
+function EntryContent({ enabled, initial, updated }: { enabled: boolean; initial: AuthView; updated: boolean }) {
   useThemeEnvironment();
   const router = useRouter();
   const { locale, t } = useLanguage();
   const explain = useAuthErrors();
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const [view, setView] = useState(initial);
   const [email, setEmail] = useState("");
+  const [otp, setOtp] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [unverified, setUnverified] = useState(false);
   const [notice, setNotice] = useState("");
+  const [showUpdated, setShowUpdated] = useState(updated);
+  const [wait, setWait] = useState<{ until: number; email?: string }>();
+  const [now, setNow] = useState(0);
 
-  function navigate(next: AuthView) {
-    setView(next);
-    setError("");
-    setNotice("");
+  useEffect(() => {
+    if (!wait) return;
+    const timer = window.setInterval(() => {
+      const timestamp = Date.now();
+      setNow(timestamp);
+      if (timestamp >= wait.until) setWait(undefined);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [wait]);
+
+  function setCooldown(seconds: number, forEmail?: string) {
+    const timestamp = Date.now();
+    setNow(timestamp);
+    setWait({ until: timestamp + seconds * 1000, email: forEmail?.trim().toLowerCase() });
   }
 
-  async function send(action: AuthView | "resend", fields?: FormData) {
-    setBusy(true);
+  function navigate(next: AuthView) {
+    if (view !== next) {
+      setView(next);
+      setOtp("");
+      const path = authPath(next);
+      if (window.location.pathname + window.location.search !== path) window.history.replaceState(null, "", path);
+      requestAnimationFrame(() => headingRef.current?.focus());
+    }
     setError("");
     setNotice("");
+    setUnverified(false);
+    setShowUpdated(false);
+  }
+
+  async function send(action: AuthAction, fields?: FormData) {
+    if (busy) return;
+    setError("");
+    setNotice("");
+    setShowUpdated(false);
+    const password = fields?.get("password");
+    if ((action === "signup" || action === "reset") && (typeof password !== "string" || !meetsPasswordPolicy(password))) {
+      setError(t("Use at least 12 characters and at most 72 bytes.", "Use pelo menos 12 caracteres e no máximo 72 bytes."));
+      return;
+    }
+    setBusy(true);
     try {
-      const { next } = await authRequest<{ next: AuthView | "workspace" }>({
-        action, email, ...(fields?.has("password") && { password: fields.get("password") }),
-        ...(fields?.has("code") && { code: fields.get("code") }),
+      const { next, resendAfter } = await authRequest<{ next: AuthView | "workspace"; resendAfter?: number }>({
+        action, ...(action !== "reset" && { email }), ...(typeof password === "string" && { password }),
+        ...((action === "confirm" || action === "verify_recovery") && { code: otp }),
       });
       if (next === "workspace") {
         router.replace("/app");
         router.refresh();
         return;
       }
-      setView(next);
-      if (next === "confirm" || next === "reset") setNotice(t(
-        "Check your email for a code. Delivery can take a few minutes.", "Confira o código no seu e-mail. O envio pode levar alguns minutos."));
+      navigate(next);
+      if (resendAfter) {
+        setCooldown(resendAfter, email);
+        setNotice(t("If a code can be sent to this address, it will arrive by email.", "Se for possível enviar um código para este endereço, você o receberá por e-mail."));
+      }
       if (action === "reset") setNotice(t("Password updated. Sign in again.", "Senha atualizada. Entre novamente."));
     } catch (failure) {
+      if (failure instanceof AuthRequestError) {
+        if (failure.retryAfter) setCooldown(failure.retryAfter);
+        if (failure.message === "auth_email_unverified") setUnverified(true);
+        if (failure.message === "auth_recovery_expired") navigate("recover");
+      }
       setError(explain(failure));
     } finally { setBusy(false); }
   }
-  const codeNeeded = view === "confirm" || view === "reset";
-  const passwordNeeded = view === "login" || view === "signup" || view === "reset";
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void send(view === "recovery_code" ? "verify_recovery" : view, new FormData(event.currentTarget));
+  }
+
+  const dedicated = enabled && ["confirm", "recover", "recovery_code", "reset"].includes(view);
+  const needsCode = view === "confirm" || view === "recovery_code";
+  const remaining = wait ? Math.max(0, Math.ceil((wait.until - now) / 1000)) : 0;
+  const resendWait = wait?.email && wait.email !== email.trim().toLowerCase() ? 0 : remaining;
+  const paused = remaining > 0 && wait?.email === undefined;
+  const duration = `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}`;
   const heading = {
-    login: t("Sign in", "Entrar"), signup: t("Create an account", "Criar conta"), confirm: t("Verify your email", "Verificar e-mail"),
-    recover: t("Recover access", "Recuperar acesso"), reset: t("Set a new password", "Definir nova senha"),
+    login: t("Sign in", "Entrar"), signup: t("Create an account", "Criar conta"),
+    confirm: t("Verify your email", "Verifique seu e-mail"),
+    recover: t("Recover access", "Recuperar acesso"),
+    recovery_code: t("Enter your recovery code", "Digite o código de recuperação"),
+    reset: t("Set a new password", "Defina uma nova senha"),
+  }[view];
+  const description = {
+    login: t("Access your support workspace.", "Acesse seu workspace de atendimento."),
+    signup: t("Use your email to set up a private support workspace.", "Use seu e-mail para criar um workspace privado."),
+    confirm: t("Enter the code from your most recent confirmation email.", "Digite o código do seu e-mail de confirmação mais recente."),
+    recover: t("Enter your account email to request a recovery code.", "Informe o e-mail da conta para solicitar um código de recuperação."),
+    recovery_code: t("Use the most recent code sent to your email.", "Use o código mais recente enviado ao seu e-mail."),
+    reset: t("Your code was verified. You have up to five minutes to save a new password.", "Seu código foi verificado. Você tem até cinco minutos para salvar uma nova senha."),
   }[view];
 
   return <main className="entry-shell">
-    <header className="entry-header"><Link href="/" className="brand" aria-label="ContextAI"><Brand /><span>ContextAI</span></Link>
+    <header className="entry-header">
+      <Link href="/" className="brand" aria-label="ContextAI" onClick={dedicated ? (event) => { event.preventDefault(); navigate("login"); } : undefined}>
+        <Brand /><span>ContextAI</span>
+      </Link>
       <select aria-label={t("Interface language", "Idioma da interface")} value={locale}
         onChange={(event) => selectLanguage(event.target.value === "pt-BR" ? "pt-BR" : "en")}>
-        <option value="en">English</option><option value="pt-BR">Português (BR)</option>
+        <option value="en" lang="en">English</option><option value="pt-BR" lang="pt-BR">Português (BR)</option>
       </select>
     </header>
-    <div className="entry-grid">
-      <section className="entry-story" aria-labelledby="entry-title">
-        <h1 id="entry-title">{t("Support that shows its work.", "Atendimento com evidências.")}</h1>
-        <p>{t("ContextAI connects your support inbox to a knowledge base. Gemini can answer from your documents using your own key. Operators can take over whenever a conversation needs a person.",
-          "O ContextAI conecta o Inbox de atendimento à sua base de conhecimento. O Gemini usa sua própria chave para responder com base nos documentos. Um atendente pode assumir a conversa a qualquer momento.")}</p>
-        <div className="entry-example">
-          <div><span className="entry-example-icon"><MessageSquareText size={19} aria-hidden="true" /></span><div>
-            <strong>{t("Example from a fictional store", "Exemplo de uma loja fictícia")}</strong>
-            <p>{t("The return window is 30 days after delivery.", "O prazo é de 30 dias após a entrega.")}</p>
-          </div></div>
-          <div><span className="entry-example-icon"><BookOpen size={19} aria-hidden="true" /></span><div>
-            <strong>{t("Returns and exchanges", "Trocas e devoluções")}</strong><p>{t("Fictional source · Fieldwork Supply", "Fonte fictícia · Fieldwork Supply")}</p>
-          </div></div>
-          <div><span className="entry-example-icon"><Headphones size={19} aria-hidden="true" /></span><div>
-            <strong>{t("Human handoff", "Encaminhamento humano")}</strong><p>{t("Step in when the knowledge base has no answer.", "Assuma a conversa quando a base não tiver a resposta.")}</p>
-          </div></div>
-        </div>
-      </section>
+    <div className={dedicated ? "entry-grid entry-grid-dedicated" : "entry-grid"}>
+      {!dedicated && <section className="entry-story" aria-labelledby="entry-title">
+        <h1 id="entry-title">{t("Turn knowledge into smarter support.", "Transforme conhecimento em atendimento inteligente.")}</h1>
+        <p>{t("Give your customers answers they can use, and your team the context to take over when it matters.",
+          "Dê aos clientes respostas que resolvem dúvidas e à sua equipe o contexto para assumir quando necessário.")}</p>
+        <ul className="entry-features">
+          <li><BookOpen size={18} aria-hidden="true" />{t("Turn your documents into answers.", "Transforme seus documentos em respostas.")}</li>
+          <li><MessageSquareText size={18} aria-hidden="true" />{t("Follow conversations in one inbox.", "Acompanhe as conversas em uma só caixa de entrada.")}</li>
+          <li><Headphones size={18} aria-hidden="true" />{t("Hand off to your team with the history intact.", "Encaminhe à sua equipe com todo o histórico.")}</li>
+        </ul>
+      </section>}
       <section className="entry-access" aria-labelledby="access-title">
-        <h2 id="access-title">{heading}</h2>
-        {enabled ? <>
-          <form key={view} className="entry-form ai-form" onSubmit={(event) => {
-            event.preventDefault();
-            void send(view, new FormData(event.currentTarget));
-          }}>
-            <label>{t("Email", "E-mail")}<input type="email" name="email" autoComplete="email" required maxLength={254}
-              value={email} onChange={(event) => setEmail(event.target.value)} /></label>
-            {codeNeeded && <label>{t("Verification code", "Código de verificação")}<input name="code" required pattern="[0-9]{6,10}" maxLength={10}
-              inputMode="numeric" autoComplete="one-time-code" /></label>}
-            {passwordNeeded && <label>{view === "reset" ? t("New password", "Nova senha") : t("Password", "Senha")}
-              <input type="password" name="password" required minLength={view === "login" ? undefined : 12} maxLength={72}
-                autoComplete={view === "login" ? "current-password" : "new-password"} /></label>}
-            <button className="button primary" disabled={busy}>{busy ? t("Please wait…", "Aguarde…") : view === "recover" ? t("Send recovery code", "Enviar código de recuperação") : heading}
-              {!busy && <ArrowRight size={16} aria-hidden="true" />}</button>
+        {dedicated && <span className="entry-auth-icon" aria-hidden="true">{view === "reset" ? <ShieldCheck size={22} /> : <MailCheck size={22} />}</span>}
+        {dedicated ?
+          <h1 id="access-title" ref={headingRef} tabIndex={-1}>{heading}</h1> :
+          <h2 id="access-title" ref={headingRef} tabIndex={-1}>{enabled ? heading : t("Explore ContextAI", "Explore o ContextAI")}</h2>}
+        {enabled && <>
+          <p className="entry-description">{description}</p>
+          <form key={view} className="entry-form ai-form" onSubmit={submit} aria-busy={busy}>
+            {view !== "reset" && <label>{t("Email", "E-mail")}<input type="email" name="email" autoComplete="email" required maxLength={254}
+              value={email} onChange={(event) => { setEmail(event.target.value); setOtp(""); }} /></label>}
+            {needsCode && <label>{t("Verification code", "Código de verificação")}
+              <input name="code" className="otp-input" required pattern={`[0-9]{${otpMinDigits},${otpMaxDigits}}`}
+                inputMode="numeric" autoComplete="one-time-code" value={otp}
+                onChange={(event) => setOtp(cleanCode(event.target.value))}
+                onPaste={(event) => { event.preventDefault(); setOtp(cleanCode(event.clipboardData.getData("text"))); }} /></label>}
+            {(view === "login" || view === "signup" || view === "reset") &&
+              <PasswordField label={view === "reset" ? t("New password", "Nova senha") : t("Password", "Senha")} fresh={view !== "login"} />}
+            {error && <p className="import-error entry-feedback" role="alert">{error}</p>}
+            {notice && <p className="connection-success entry-feedback" role="status">{notice}</p>}
+            {showUpdated && <p className="connection-success entry-feedback" role="status">{t("Password updated. Sign in again.", "Senha atualizada. Entre novamente.")}</p>}
+            <button className="button primary" disabled={busy || paused || ((view === "recover" || view === "signup") && resendWait > 0)}>
+              {busy ? t("Please wait…", "Aguarde…") : view === "recover" ? t("Send recovery code", "Enviar código de recuperação") : heading}
+              {!busy && <ArrowRight size={16} aria-hidden="true" />}
+            </button>
           </form>
-          {error && <p className="import-error" role="alert">{error}</p>}
-          {notice && <p className="connection-success" role="status">{notice}</p>}
           <div className="entry-options">
             {view === "login" ? <>
               <button type="button" className="library-link" onClick={() => navigate("signup")}>{t("Create an account", "Criar conta")}</button>
-              <button type="button" className="library-link" onClick={() => navigate("recover")}>{t("Forgot your password?", "Esqueceu a senha?")}</button>
-              <button type="button" className="library-link" onClick={() => navigate("confirm")}>{t("Verify email", "Verificar e-mail")}</button>
+              <Link href="/auth/recovery" className="library-link">{t("Forgot your password?", "Esqueceu a senha?")}</Link>
+              {unverified && <button type="button" className="library-link" onClick={() => navigate("confirm")}>{t("Continue email verification", "Continuar verificação de e-mail")}</button>}
             </> : <>
               <button type="button" className="library-link" onClick={() => navigate("login")}>{t("Back to sign in", "Voltar para o login")}</button>
-              {view === "confirm" && <button type="button" className="library-link" disabled={busy || !email.includes("@")}
-                onClick={() => void send("resend")}>{t("Resend code", "Reenviar código")}</button>}
+              {view === "signup" && <button type="button" className="library-link" onClick={() => navigate("confirm")}>{t("I already have a code", "Já tenho um código")}</button>}
+              {needsCode && <button type="button" className="library-link" disabled={busy || resendWait > 0 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)}
+                onClick={() => void send(view === "confirm" ? "resend" : "recover")}>{t("Resend code", "Reenviar código")}</button>}
               {view === "reset" && <button type="button" className="library-link" onClick={() => navigate("recover")}>{t("Request another code", "Solicitar outro código")}</button>}
             </>}
           </div>
-        </> : <p className="entry-unavailable"><LockKeyhole size={17} aria-hidden="true" />
-          {t("Private accounts are unavailable on this instance.", "As contas privadas estão indisponíveis nesta instância.")}</p>}
-        <div className="entry-demo">
+          {((resendWait > 0 && (view !== "login" || paused)) || paused) &&
+            <p className="entry-countdown">{t("Try again in", "Tente novamente em")} <time>{duration}</time></p>}
+        </>}
+        {!dedicated && <div className="entry-demo">
           <Link href="/demo" className={`button ${enabled ? "secondary" : "primary"}`}>{t("Explore the demo", "Experimentar demonstração")}<ArrowRight size={16} aria-hidden="true" /></Link>
-          <p>{t("Explore fictional conversations without creating an account.", "Explore conversas fictícias sem criar conta.")}</p>
-        </div>
+          <p>{t("Explore a fictional workspace without creating an account.", "Explore um workspace fictício sem criar conta.")}</p>
+        </div>}
       </section>
     </div>
-  </main>;
-}
-
-export function AccountSettings() {
-  return <LanguageProvider><AccountContent /></LanguageProvider>;
-}
-
-function AccountContent() {
-  useThemeEnvironment();
-  const router = useRouter();
-  const { t } = useLanguage();
-  const explain = useAuthErrors();
-  const [email, setEmail] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    let active = true;
-    authRequest<{ email: string }>().then((result) => {
-      if (active) setEmail(result.email);
-    }).catch(() => { if (active) setError("auth_unavailable"); });
-    return () => { active = false; };
-  }, []);
-
-  async function submit(action: "logout" | "delete", event?: FormEvent<HTMLFormElement>) {
-    event?.preventDefault();
-    const fields = event && new FormData(event.currentTarget);
-    setBusy(true);
-    setError("");
-    try {
-      await authRequest({ action, ...(fields && { password: fields.get("password"), confirmation: fields.get("confirmation") }) });
-      router.replace("/");
-      router.refresh();
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "auth_unavailable");
-    } finally { setBusy(false); }
-  }
-  return <main className="account-shell">
-    <Link href="/app" className="library-link">{t("Back to workspace", "Voltar ao workspace")}</Link>
-    <h1>{t("Account", "Conta")}</h1>
-    <section className="view-panel account-panel">
-      <div className="view-heading"><div><h2>{t("Sign-in and security", "Acesso e segurança")}</h2>
-        <p>{email || t("Loading account…", "Carregando conta…")}</p></div><LockKeyhole size={18} aria-hidden="true" /></div>
-      <div className="account-actions"><button className="button secondary" type="button" disabled={busy} onClick={() => void submit("logout")}>{t("Sign out", "Sair")}</button>
-        <Link href="/?view=recover" className="button secondary">{t("Reset password", "Redefinir senha")}</Link>
-        <button className="button danger" type="button" disabled={busy || !email} onClick={() => {
-          setError("");
-          setDeleteOpen(true);
-          dialog.current?.showModal();
-        }}>{t("Delete account", "Excluir conta")}</button></div>
-    </section>
-    {error && !deleteOpen && <p role="alert" className="import-error">{explain(new Error(error))}</p>}
-    <dialog ref={dialog} className="dialog" aria-labelledby="delete-title" onClose={() => { setDeleteOpen(false); setError(""); }}>
-      <div className="dialog-body"><CircleHelp size={22} aria-hidden="true" />
-        <h2 id="delete-title">{t("Permanently delete this account?", "Excluir esta conta permanentemente?")}</h2>
-        <p>{t("This removes your private workspace, documents, conversations and Gemini credential.",
-          "Isso remove seu workspace privado, documentos, conversas e a credencial Gemini.")}</p>
-        <form className="ai-form account-delete" onSubmit={(event) => void submit("delete", event)}>
-          <label>{t("Confirm your email", "Confirme seu e-mail")}<input name="confirmation" type="email" required autoComplete="email" /></label>
-          <label>{t("Current password", "Senha atual")}<input name="password" type="password" required autoComplete="current-password" /></label>
-          {error && <p className="import-error" role="alert">{explain(new Error(error))}</p>}
-          <div className="dialog-actions">
-            <button className="button secondary" type="button" onClick={() => dialog.current?.close()} disabled={busy}>{t("Cancel", "Cancelar")}</button>
-            <button className="button danger" disabled={busy}>{busy ? t("Deleting…", "Excluindo…") : t("Delete account", "Excluir conta")}</button>
-          </div>
-        </form>
-      </div>
-    </dialog>
   </main>;
 }

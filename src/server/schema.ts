@@ -19,6 +19,7 @@ ALTER TABLE contextai.workspaces ADD COLUMN IF NOT EXISTS workspace_name text NO
 ALTER TABLE contextai.workspaces ADD COLUMN IF NOT EXISTS workspace_mark text NOT NULL DEFAULT 'layers'
   CHECK (workspace_mark IN ('layers','message','initials'));
 ALTER TABLE contextai.workspaces ADD COLUMN IF NOT EXISTS onboarding_hidden boolean NOT NULL DEFAULT false;
+ALTER TABLE contextai.workspaces ADD COLUMN IF NOT EXISTS onboarding_steps text[] NOT NULL DEFAULT '{}';
 ALTER TABLE contextai.workspaces ADD COLUMN IF NOT EXISTS agent_profile jsonb NOT NULL DEFAULT '{}';
 ALTER TABLE contextai.workspaces ALTER COLUMN name SET DEFAULT 'Assistente';
 ALTER TABLE contextai.workspaces ALTER COLUMN instructions SET DEFAULT '';
@@ -27,6 +28,18 @@ ALTER TABLE contextai.workspaces ALTER COLUMN tone SET DEFAULT 'professional';
 CREATE TABLE IF NOT EXISTS contextai.pending_account_deletions (
   user_id uuid PRIMARY KEY,
   created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS contextai.auth_recovery (
+  proof_hash text PRIMARY KEY,
+  owner_user_id uuid NOT NULL UNIQUE,
+  sealed_session text NOT NULL,
+  expires_at timestamptz NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS contextai.auth_email_cooldowns (
+  recipient_hash text PRIMARY KEY,
+  available_at timestamptz NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS contextai.gemini_credentials (
@@ -184,6 +197,8 @@ ALTER TABLE contextai.web_channels ENABLE ROW LEVEL SECURITY;
 ALTER TABLE contextai.web_visitors ENABLE ROW LEVEL SECURITY;
 ALTER TABLE contextai.workspaces ENABLE ROW LEVEL SECURITY;
 ALTER TABLE contextai.pending_account_deletions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE contextai.auth_recovery ENABLE ROW LEVEL SECURITY;
+ALTER TABLE contextai.auth_email_cooldowns ENABLE ROW LEVEL SECURITY;
 ALTER TABLE contextai.gemini_credentials ENABLE ROW LEVEL SECURITY;
 ALTER TABLE contextai.conversations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE contextai.messages ENABLE ROW LEVEL SECURITY;
@@ -210,8 +225,8 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'The ContextAI account runtime role must be unprivileged';
   END IF;
-  IF NOT pg_has_role(current_user, 'contextai_runtime', 'MEMBER') THEN
-    EXECUTE format('GRANT contextai_runtime TO %I', current_user);
+  IF NOT pg_has_role(current_user, 'contextai_runtime', 'SET') THEN
+    EXECUTE format('GRANT contextai_runtime TO %I WITH SET TRUE, INHERIT FALSE', current_user);
   END IF;
 END;
 $setup$;
@@ -221,7 +236,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON contextai.conversations, contextai.conve
   contextai.messages, contextai.documents, contextai.chunks, contextai.gemini_credentials,
   contextai.rate_limits TO contextai_runtime;
 GRANT SELECT ON contextai.workspaces TO contextai_runtime;
-GRANT UPDATE (name, instructions, auto_handoff, tone, reply_language, workspace_name, workspace_mark, onboarding_hidden, agent_profile)
+GRANT UPDATE (name, instructions, auto_handoff, tone, reply_language, workspace_name, workspace_mark, onboarding_hidden, onboarding_steps, agent_profile)
   ON contextai.workspaces TO contextai_runtime;
 DROP POLICY IF EXISTS account_scope ON contextai.workspaces;
 CREATE POLICY account_scope ON contextai.workspaces TO contextai_runtime

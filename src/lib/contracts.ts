@@ -5,6 +5,13 @@ export const replyLanguages = ["auto", "pt-BR", "en-US"] as const;
 export const fallbackModes = ["automatic", "offer", "message"] as const;
 export const detailLevels = ["brief", "balanced", "detailed"] as const;
 export const agentAvatars = ["spark", "message", "initials"] as const;
+export const suggestionMaxLength = 100;
+export const suggestionLimit = 4;
+
+export function validSuggestions(questions: string[]) {
+  return questions.length <= suggestionLimit && questions.every((item) => item.trim().length > 0 && item.trim().length <= suggestionMaxLength) &&
+    new Set(questions.map((item) => item.trim().normalize("NFKC").toLowerCase())).size === questions.length;
+}
 
 export interface AgentProfile {
   company?: string;
@@ -38,7 +45,9 @@ export interface WorkspaceAccount {
   workspaceName: string;
   workspaceMark: typeof workspaceMarks[number];
   onboardingHidden: boolean;
+  onboardingSteps: OnboardingStep[];
 }
+export type OnboardingStep = "workspace" | "agent" | "playground";
 export const workspaceMarks = ["layers", "message", "initials"] as const;
 export const supportStatuses = ["open", "waiting", "handling", "resolved"] as const;
 export type Status = typeof supportStatuses[number];

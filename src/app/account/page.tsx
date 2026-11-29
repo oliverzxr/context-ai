@@ -1,7 +1,7 @@
-import { AccountSettings } from "@/components/entry";
+import { redirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 
 export default function AccountPage() {
-  return <AccountSettings />;
+  redirect("/app?section=account");
 }

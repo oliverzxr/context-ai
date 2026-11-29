@@ -13,6 +13,8 @@ import { Playground } from "./ai";
 import { LanguageProvider, useLanguage } from "./language";
 import { AgentSettings, BootstrapState, Dashboard, Library } from "./views";
 import { Integrations } from "./integrations";
+import { AccountSettings } from "./account-settings";
+import { Onboarding } from "./onboarding";
 
 const navigation = {
   inbox: { title: ["Inbox", "Inbox"], heading: ["Inbox", "Inbox"], icon: MessageSquareMore,
@@ -32,15 +34,15 @@ const navigation = {
 } as const;
 type View = keyof typeof navigation;
 
-export function WorkspaceApp() {
-  return <LanguageProvider><WorkspaceContent /></LanguageProvider>;
+export function WorkspaceApp({ privateAccount = false, initialView = "inbox" }: { privateAccount?: boolean; initialView?: View } = {}) {
+  return <LanguageProvider><WorkspaceContent privateAccount={privateAccount} initialView={initialView} /></LanguageProvider>;
 }
 
-function WorkspaceContent() {
+function WorkspaceContent({ privateAccount, initialView }: { privateAccount: boolean; initialView: View }) {
   const { t, locale } = useLanguage();
   const preferences = usePreferences();
   useThemeEnvironment();
-  const [view, setView] = useState<View>("inbox");
+  const [view, setView] = useState<View>(initialView);
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [booting, setBooting] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -236,7 +238,9 @@ function WorkspaceContent() {
   function save(settings: Settings) {
     return run(async () => {
       const saved = await api<Settings>("settings", "PUT", settings);
-      setWorkspace((current) => current && ({ ...current, settings: saved }));
+      setWorkspace((current) => current && ({ ...current, settings: saved, account: current.account && {
+        ...current.account, onboardingSteps: Array.from(new Set([...current.account.onboardingSteps, "agent" as const])),
+      } }));
       setNotice(t("Agent settings saved.", "Configurações do agente salvas."));
     });
   }
@@ -245,6 +249,7 @@ function WorkspaceContent() {
     return run(async () => {
       const saved = await api<Omit<WorkspaceAccount, "email">>("profile", "PATCH", patch);
       setWorkspace((current) => current?.account ? { ...current, account: { ...current.account, ...saved } } : current);
+      if (patch.workspaceName) setNotice(t("Workspace saved.", "Workspace salvo."));
     });
   }
 
@@ -256,9 +261,17 @@ function WorkspaceContent() {
   const waiting = conversations.filter((item) => item.status === "waiting").length;
   const resolved = conversations.filter((item) => item.status === "resolved").length;
   const accountName = workspace?.account?.workspaceName;
-  const workspaceMark = workspace?.account?.workspaceMark ?? "layers";
+  const workspaceMark = workspace?.account ? "initials" : "layers";
   const workspaceName = accountName === "My workspace" ? t("My workspace", "Meu workspace") :
     accountName ?? (demo ? "Fieldwork Supply" : t("Support workspace", "Workspace de atendimento"));
+  if (!workspace && privateAccount) return <main className="workspace-bootstrap">
+    <div className="brand"><Brand /><span>ContextAI</span></div>
+    <BootstrapState loading={booting} retry={() => void retry()} />
+    {error && <p className="import-error" role="alert">{error}</p>}
+    {!booting && (initialView === "preferences" ? <AccountSettings /> :
+      <Link href="/account" className="library-link">{t("Manage account", "Gerenciar conta")}</Link>)}
+    {!booting && <Link href="/" className="library-link">{t("Back to sign in", "Voltar para o login")}</Link>}
+  </main>;
   return <div className="app-shell" data-view={view} data-density={preferences.compact ? "compact" : "comfortable"} data-rail={railCollapsed ? "compact" : "full"}>
     <a className="skip-link" href="#main">{t("Skip to content", "Ir para o conteúdo")}</a>
     <aside className="sidebar">
@@ -274,7 +287,7 @@ function WorkspaceContent() {
       {mode && <details className="workspace-switch">
         <summary className="workspace-label" title={workspaceName}>
           <span className="workspace-mark" data-mark={workspaceMark} aria-hidden="true">
-            {workspaceMark === "initials" ? initials(workspaceName) : workspaceMark === "message" ? <MessageSquareMore size={16} /> : <Layers2 size={16} />}
+            {workspaceMark === "initials" ? initials(workspaceName) : <Layers2 size={16} />}
           </span>
           <span className="workspace-identity"><strong>{workspaceName}</strong><small>{t("Customer support", "Suporte ao cliente")}</small></span>
           <ChevronDown className="workspace-chevron" size={14} aria-hidden="true" />
@@ -336,60 +349,40 @@ function WorkspaceContent() {
         {!workspace ? <><BootstrapState loading={booting} retry={() => void retry()} />
           {!booting && <Link href="/account" className="library-link">{t("Manage account", "Gerenciar conta")}</Link>}</> : <>
           {view === "inbox" && workspace.account && !workspace.account.onboardingHidden &&
-            <section className="view-panel onboarding" aria-labelledby="onboarding-title">
-              <div className="view-heading"><div><h2 id="onboarding-title">{t("Set up your workspace", "Configure seu workspace")}</h2>
-                <p>{t("Choose any step. You can return here from Settings.", "Escolha uma etapa. Você pode retomar a configuração em Configurações.")}</p></div>
-                <button className="button secondary" type="button" disabled={busy} onClick={() => void updateProfile({ onboardingHidden: true })}>
-                  {t("Continue later", "Continuar depois")}</button></div>
-              <div className="onboarding-links">
-                <button className="button secondary" type="button" onClick={() => navigate("preferences")}><Settings2 size={16} aria-hidden="true" />{t("Name workspace", "Nomear workspace")}</button>
-                <button className="button secondary" type="button" onClick={() => navigate("agent")}><Sparkles size={16} aria-hidden="true" />{t("Customize agent", "Personalizar agente")}</button>
-                <button className="button secondary" type="button" onClick={() => navigate("agent")}><Zap size={16} aria-hidden="true" />
-                  {workspace.ai.keyConfigured ? t("Gemini connected", "Gemini conectado") : t("Connect Gemini", "Conectar Gemini")}</button>
-                <button className="button secondary" type="button" onClick={() => navigate("knowledge")}><BookOpen size={16} aria-hidden="true" />{t("Import documents", "Importar documentos")}</button>
-                <button className="button secondary" type="button" onClick={() => navigate("playground")}><FlaskConical size={16} aria-hidden="true" />{t("Test in Playground", "Testar no Playground")}</button>
-              </div>
-            </section>}
+            <Onboarding workspace={workspace} busy={busy} navigate={navigate} hide={() => void updateProfile({ onboardingHidden: true })} />}
           {view === "inbox" && <Inbox conversations={workspace.conversations} thread={workspace.thread} settings={workspace.settings} demo={demo} search={search}
             busy={busy} pending={pending} select={select} create={create} send={send} status={updateStatus} archive={archiveConversation} openLibrary={() => navigate("knowledge")} />}
           {view === "knowledge" && <Library documents={workspace.documents} upload={upload} remove={remove} busy={busy} reindex={reindex}
             generative={!demo} canImport={demo || workspace.ai.keyConfigured} openAgent={() => navigate("agent")} />}
           {view === "insights" && <Dashboard metrics={metrics} loading={metricsLoading} retry={() => void refreshMetrics()} />}
           {view === "agent" && <AgentSettings key={JSON.stringify(workspace.settings)} initial={workspace.settings} mode={workspace.mode}
-            busy={busy} save={save} connection={workspace.ai} updateConnection={updateConnection} />}
-          {view === "playground" && <Playground mode={workspace.mode} settings={workspace.settings} connection={workspace.ai} openAgent={() => navigate("agent")} />}
+            busy={busy} save={save} connection={workspace.ai} updateConnection={updateConnection} workspaceName={workspaceName} />}
+          {view === "playground" && <Playground mode={workspace.mode} settings={workspace.settings} connection={workspace.ai} openAgent={() => navigate("agent")}
+            onRun={() => setWorkspace((current) => current?.account ? { ...current, account: {
+              ...current.account, onboardingSteps: Array.from(new Set([...current.account.onboardingSteps, "playground" as const])),
+            } } : current)} />}
           {view === "integrations" && <Integrations />}
           {view === "preferences" && <>
             {workspace.account && <div className="preferences-layout onboarding">
             <section className="view-panel" aria-labelledby="private-profile">
               <div className="view-heading"><div><h2 id="private-profile">Workspace</h2>
-                <p>{t("Set a name and a visual identifier for your inbox.", "Escolha o nome e o identificador visual do Inbox.")}</p></div></div>
+                  <p>{t("Your workspace name sets its initials and the agent’s default company.", "O nome define as iniciais do workspace e a empresa padrão do agente.")}</p></div></div>
               <form className="ai-form workspace-profile-form" key={workspace.account.workspaceName + workspaceMark} onSubmit={(event) => {
                 event.preventDefault();
                 const data = new FormData(event.currentTarget);
                 const name = data.get("workspaceName");
-                const mark = data.get("workspaceMark");
-                if (typeof name === "string" && name.trim() && (mark === "layers" || mark === "initials" || mark === "message")) {
-                  void updateProfile({ workspaceName: name.trim(), workspaceMark: mark });
+                if (typeof name === "string" && name.trim()) {
+                  void updateProfile({ workspaceName: name.trim(), workspaceMark: "initials" });
                 }
               }}>
                 <label>{t("Workspace name", "Nome do workspace")}<input name="workspaceName" defaultValue={workspaceName} required maxLength={48} /></label>
-                <label>{t("Workspace mark", "Identidade do workspace")}<select name="workspaceMark" defaultValue={workspaceMark}>
-                  <option value="layers">{t("Layers", "Camadas")}</option><option value="message">{t("Chat", "Conversa")}</option>
-                  <option value="initials">{t("Initials", "Iniciais")}</option>
-                </select></label>
                 <div className="ai-actions"><button className="button primary" disabled={busy}>{t("Save workspace", "Salvar workspace")}</button>
                   {workspace.account.onboardingHidden && <button className="button secondary" type="button" disabled={busy} onClick={async () => {
                     if (await updateProfile({ onboardingHidden: false })) navigate("inbox", false);
                   }}>{t("Resume setup", "Retomar configuração")}</button>}</div>
               </form>
             </section>
-            <section className="view-panel" aria-labelledby="account-options">
-              <div className="view-heading"><div><h2 id="account-options">{t("My account", "Minha conta")}</h2><p>{workspace.account.email}</p></div></div>
-              <div className="provider-note"><h3>{t("Security and privacy", "Segurança e privacidade")}</h3>
-                <p>{t("Manage your password, session and account deletion.", "Gerencie sua senha, sessão e exclusão da conta.")}</p>
-                <Link href="/account" className="button secondary">{t("Manage account", "Gerenciar conta")}</Link></div>
-            </section>
+            <AccountSettings />
             </div>}
             <PreferencesView />
             <div className="settings-link-row"><button className="button secondary" type="button" onClick={() => navigate("integrations")}>

@@ -69,7 +69,7 @@ export function conversationalReply(question: string, settings: Settings, histor
   const greeting = settings.profile?.welcome || (pt ? "Olá! Como posso ajudar?" : "Hello! How can I help?");
   const response = {
     identity: title + (pt ? " Posso responder com base nos documentos e encaminhar você a um atendente." : " I can answer from the knowledge base and connect you with an operator."),
-    greeting: first && settings.profile?.introduce ? `${title} ${greeting}` : greeting,
+    greeting: first && settings.profile?.introduce && !settings.profile?.welcome ? `${title} ${greeting}` : greeting,
     thanks: pt ? "Por nada! Se precisar de mais alguma coisa, é só perguntar." : "You’re welcome! Let me know if you need anything else.",
     bye: pt ? "Até logo! Estou aqui se precisar de ajuda." : "Goodbye! I’m here if you need help again.",
   }[intent];

@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { openDatabase, scopedDatabase, type Database } from "@/server/db";
 import { accountProfile, privateWorkspace, purgeAccountData, updateAccountProfile } from "@/server/accounts";
+import { completeRecovery, grantRecovery } from "@/server/auth-recovery";
 import { connection, decryptCredential, localCredential, saveCredential, unlockWorkspace } from "@/server/credentials";
 import { config } from "@/server/config";
 import { extract } from "@/server/knowledge";
@@ -34,7 +35,7 @@ describe("workspace persistence", () => {
     const conversation = await store.createConversation(alice, owned);
     await store.chargeMutation(alice, owned, "edit", true);
     await updateAccountProfile(alice.query, owned, { workspaceName: "Private workspace" });
-    expect(await accountProfile(alice.query, owned)).toMatchObject({ workspaceName: "Private workspace" });
+    expect(await accountProfile(alice.query, owned)).toMatchObject({ workspaceName: "Private workspace", onboardingSteps: ["workspace"] });
     const doc = await extract(new File(["Private Lantern replacement kit CR123A"], "Private.txt"));
     const document = await store.importDocument(alice, owned, doc, doc.passages.map(({ content }) => demoEmbedding(content)));
     await expect(store.thread(bob.query, owned, conversation.id)).rejects.toMatchObject({ status: 404 });
@@ -48,6 +49,23 @@ describe("workspace persistence", () => {
     expect(await alice.query("SELECT id FROM contextai.documents")).toEqual([]);
     expect(await db.query("SELECT id FROM contextai.conversations WHERE workspace = $1", [owned])).toEqual([]);
     expect(await db.query("SELECT bucket FROM contextai.rate_limits WHERE right(bucket, 65) = ':' || $1", [owned])).toEqual([]);
+  });
+
+  it("keeps recovery sessions encrypted, inaccessible to workspaces, and rejects expired grants", async () => {
+    const owner = randomUUID();
+    const workspace = await privateWorkspace(db, owner);
+    const session = { user: { id: owner }, access_token: "synthetic-access-token", refresh_token: "synthetic-refresh-token" };
+    const secret = "synthetic-server-key";
+    const proof = await grantRecovery(db, session, secret);
+    const [row] = await db.query<{ proof_hash: string; sealed_session: string }>(
+      "SELECT proof_hash, sealed_session FROM contextai.auth_recovery WHERE owner_user_id = $1", [owner]);
+    expect(row.proof_hash).not.toBe(proof);
+    expect(row.sealed_session).not.toContain(session.access_token);
+    await expect(scopedDatabase(db, workspace).query("SELECT sealed_session FROM contextai.auth_recovery")).rejects.toThrow();
+    await db.query("UPDATE contextai.auth_recovery SET expires_at = now() - interval '1 second' WHERE owner_user_id = $1", [owner]);
+    const update = vi.fn();
+    await expect(completeRecovery(db, proof, secret, update)).rejects.toMatchObject({ code: "auth_recovery_expired" });
+    expect(update).not.toHaveBeenCalled();
   });
 
   it("indexes a document with pgvector and scopes semantic retrieval to its workspace", async () => {

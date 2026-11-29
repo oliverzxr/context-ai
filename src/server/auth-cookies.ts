@@ -1,5 +1,6 @@
-export function authCookieOptions(secure: boolean) {
-  const name = process.env.CONTEXTAI_STAGING === "true" ? "contextai-staging-auth" : "contextai-auth";
+export function authCookieOptions(secure: boolean, recovery = false) {
+  const prefix = process.env.CONTEXTAI_STAGING === "true" ? "contextai-staging" : "contextai";
+  const name = recovery ? `${prefix}-recovery` : `${prefix}-auth`;
   return { name: secure ? `__Host-${name}` : name,
     httpOnly: true, sameSite: "lax" as const, secure, path: "/" };
 }

@@ -46,10 +46,11 @@ const authEnv = z.object({
   SUPABASE_PUBLISHABLE_KEY: z.string().min(20),
   SUPABASE_SECRET_KEY: z.string().min(20),
   CONTEXTAI_AUTH_ORIGIN: z.url(),
+  CONTEXTAI_AUTH_EMAIL_COOLDOWN_SECONDS: z.coerce.number().int().min(60).max(900).default(60),
 });
 
 export function authConfig() {
-  if (process.env.CONTEXTAI_AUTH_ENABLED !== "true") return null;
+  if (process.env.CONTEXTAI_AUTH_ENABLED !== "true" || process.env.VERCEL === "1") return null;
   const result = authEnv.safeParse(process.env);
   if (!result.success) return null;
   const auth = result.data;
@@ -61,8 +62,8 @@ export function authConfig() {
     }
   }
   const env = config();
-  if (origin.origin !== auth.CONTEXTAI_AUTH_ORIGIN || ((origin.protocol === "https:" || process.env.VERCEL === "1") &&
-    (origin.protocol !== "https:" || !env.DATABASE_URL))) return null;
+  if (origin.origin !== auth.CONTEXTAI_AUTH_ORIGIN || !["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname) ||
+    (origin.protocol === "https:" && !env.DATABASE_URL)) return null;
   const byok = process.env.CONTEXTAI_ACCOUNT_BYOK === "true";
   return { ...auth, byok: byok && /^[A-Za-z0-9_-]{43}$/.test(env.CONTEXTAI_KEY_ENCRYPTION_KEY ?? ""),
     origin: origin.origin, secure: origin.protocol === "https:" };

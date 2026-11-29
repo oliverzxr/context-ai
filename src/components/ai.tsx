@@ -135,8 +135,8 @@ export function ConnectionPanel({ mode, connection, update }: ConnectionProps) {
   </section>;
 }
 
-export function Playground({ mode, settings, connection, openAgent }: {
-  mode: Mode; settings: Settings; connection: AiConnection; openAgent: () => void;
+export function Playground({ mode, settings, connection, openAgent, onRun }: {
+  mode: Mode; settings: Settings; connection: AiConnection; openAgent: () => void; onRun?: () => void;
 }) {
   const { t, locale } = useLanguage();
   const [prompt, setPrompt] = useState("");
@@ -162,6 +162,7 @@ export function Playground({ mode, settings, connection, openAgent }: {
       const run = await api<PlaygroundRun>("playground", "POST", { content: value, history, locale: locale === "pt-BR" ? "pt-BR" : "en-US",
         settings: instructions?.trim() ? { ...settings, instructions: instructions.trim() } : undefined });
       setTurns((current) => [...current, { prompt: value, run }]);
+      onRun?.();
       setPrompt("");
     } catch (failure) {
       setError(workspaceError(failure, locale));
