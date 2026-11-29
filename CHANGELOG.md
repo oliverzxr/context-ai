@@ -12,6 +12,8 @@
 - CI com verificação de banco nativo e suítes de navegador para demonstração e contas.
 - BYOK e prévia autenticada do widget habilitáveis separadamente em homologação. O build de staging recusa código desatualizado.
 - Um limite de operação de IA simultânea por workspace, abas acessíveis do agente e identificação persistida de respostas humanas.
+- Sincronização condicional do Inbox e do widget, envio idempotente, encerramento sincronizado e citações visíveis apenas no ambiente operacional.
+- Indicação interna de política acionada, preservação de fontes ao longo da conversa e contingência para pagamento parcialmente documentado.
 
 ## 0.1.0
 

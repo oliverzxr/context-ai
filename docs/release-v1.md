@@ -14,7 +14,7 @@ O link para recrutadores é a demonstração fictícia. A candidata acrescenta c
 | Website | [context-ai-flax.vercel.app](https://context-ai-flax.vercel.app) |
 | Tópicos | `nextjs` · `typescript` · `react` · `python` · `rag` · `gemini-api` · `artificial-intelligence` · `conversational-ai` · `postgresql` · `pgvector` · `supabase` · `customer-support` · `playwright` |
 
-O repositório público já aponta para o site de demonstração e ainda não tem tópicos. A branch pública padrão permanece `main`. [Repositório público](https://github.com/oliverzxr/context-ai)
+O repositório público já aponta para o site de demonstração e ainda não tem tópicos. A branch pública padrão permanece `main`. A implantação existente respondeu HTTP 200 em `/`. O atalho `/demo` pertence à candidata. [Repositório público](https://github.com/oliverzxr/context-ai)
 
 ## Critérios de publicação
 
@@ -30,17 +30,17 @@ O repositório público já aponta para o site de demonstração e ainda não te
 
 | Validação | Resultado |
 | --- | --- |
-| Homologação manual do mantenedor com Supabase real | Cadastro e confirmação por SMTP personalizado. OTP de recuperação verificado, senha anterior recusada sem perder a sessão, nova senha aceita, login anterior recusado e novo login aprovado. O workspace existente, o perfil, o onboarding e as configurações do agente persistiram. Temas claro e escuro verificados. |
-| Vitest e Playwright | 26 testes Vitest, 25 testes de navegador da demonstração e cinco testes de conta com Auth simulado. Cobrem concorrência, sessões, exclusão, isolamento, acessibilidade, três formatos de arquivo e atendimento bidirecional. |
-| Integração Gemini real | Um teste Playwright separado com Auth simulado e provedor real. Verificou Gemini 3.1 e 3.5 Flash-Lite, Embedding 2, importação sintética em três formatos, citações, continuidade, widget autenticado, mascaramento, remoção da chave e acesso cruzado bloqueado. Uma tentativa anterior atingiu o timeout de conexão e a repetição controlada passou. |
-| PostgreSQL nativo | Migrações no PostgreSQL 17 de homologação com TLS e pgvector. Duas áreas fictícias foram criadas em uma transação revertida. O papel restrito acessou a área própria, não leu a outra área, conversas, credenciais ou canais e não alterou linhas da outra área. Confirmado RLS para documentos e sessões do widget. |
-| Build e avaliação | Lint, typecheck, build de produção e build de homologação passaram. A avaliação Python passou nos 12 casos sintéticos e os indicadores operacionais permaneceram iguais. |
+| Homologação manual do mantenedor com Supabase real | Cadastro, SMTP e recuperação de senha com reaproveitamento da sessão após senha rejeitada. Perfil, onboarding, workspace e configurações preservados. A rodada com duas contas verificou separação na interface, BYOK independente, RAG contextual com documentos fictícios, encaminhamento, atendimento bidirecional e recusa de login após excluir a conta descartável. |
+| Vitest e Playwright | 28 testes Vitest, 25 testes de navegador da demonstração e cinco testes de conta com Auth simulado. Incluem repetição idempotente, encerramento e reabertura em sessão nova, transparência de evidências para o operador, isolamento de sessão e cache, acessibilidade e três formatos de arquivo. |
+| Integração Gemini real | Um teste Playwright com Auth simulado e Google real. Verificou Gemini 3.1 e 3.5 Flash-Lite, Embedding 2, arquivos sintéticos, citações no operador, privacidade das fontes no widget, continuidade, mascaramento, remoção da chave e acesso cruzado bloqueado. |
+| PostgreSQL nativo | Migrações no PostgreSQL de homologação com TLS cliente–pooler e pgvector. A inspeção encontrou 13 tabelas com RLS. Em transações revertidas, workspaces fictícios demonstraram escopo do papel restrito e bloqueio de leitura e alteração cruzada. A migração atual permite sessões sem conversa até a primeira mensagem e preserva os registros existentes. |
+| Build e avaliação | Lint, typecheck, build de produção e build de homologação passaram. A avaliação Python passou nos 13 casos sintéticos e os indicadores operacionais permaneceram iguais. |
 
 ### Homologação manual restante
 
-1. Na porta 3220, use duas contas reais de teste. Entre na primeira, conecte uma chave de um projeto gratuito com faturamento desligado e importe políticas fictícias em PDF, Markdown e TXT. No Playground, confirme a fonte de cada resposta, faça uma pergunta complementar e teste a contingência.
-2. Em **Integrações**, habilite a prévia, copie o código e abra o site fictício. Peça atendimento humano, assuma no Inbox, confirme a pausa da IA, responda no Inbox, devolva ao agente e resolva. Confirme o bloqueio sem sessão e após desativar o canal.
-3. Na segunda conta, confira que os documentos, as conversas e a credencial da primeira ficam inacessíveis. Em uma conta descartável, teste logout, expiração e exclusão, inclusive com uma sessão aberta em outro navegador.
+1. Na porta 3220, use uma conta de homologação com políticas fictícias. Pergunte pelas formas de pagamento quando a base documenta apenas o parcelamento. Confira que o Playground cita os termos disponíveis e informa a lacuna sobre os meios de pagamento.
+2. Abra a prévia do widget sem enviar mensagem e confira que a fila não ganhou uma conversa. Peça atendimento humano, assuma e responda no Inbox, devolva ao agente e resolva. Verifique que a IA pausa, que o Inbox mantém as evidências antigas, que o visitante pode iniciar novo atendimento e que o histórico anterior continua disponível.
+3. Em uma janela sem sessão e depois em outra conta descartável, abra a prévia privada e confirme o aviso de indisponibilidade. Para liberar funções públicas, conclua a validação das APIs em HTTPS e dos registros dependentes após exclusão, com uma conta descartável nova e sem alterar o workspace principal.
 
 ### Integração e publicação
 
@@ -56,7 +56,7 @@ A exclusão remove os dados ativos em cascata e solicita a remoção da conta pe
 
 As mutações do navegador verificam a origem. O servidor valida entradas e limita uploads a 2 MB, 25 páginas e 48 passagens. Consultas usam parâmetros, e textos de usuários e fontes são renderizados como texto. As rotas de autenticação têm limites por destinatário e por instância. As cotas de Gemini são por workspace privado, e uma conversa só pode ter uma resposta em andamento. O cadastro aberto ainda exige validação de abuso e do fluxo de sessão contra a infraestrutura real.
 
-O canal web fictício foi validado no Chromium em duas origens locais. O identificador do canal seleciona a configuração. Uma sessão expira em 24 horas e o token autoriza apenas um histórico. A origem limita a incorporação. A prévia com Gemini exige a sessão do proprietário do workspace em localhost além do token, da allowlist e das cotas por visitante e workspace. O nome de exibição pode identificar o autor de uma resposta humana. O e-mail de login não é usado como identificação pública.
+O canal web fictício foi validado no Chromium em duas origens locais. O identificador do canal seleciona a configuração. Uma sessão expira em 24 horas e o token autoriza apenas um histórico. A origem limita a incorporação. A prévia com Gemini exige a sessão do proprietário do workspace em localhost além do token, da allowlist e das cotas por visitante e workspace. O widget recebe uma visão restrita das mensagens, status e identidade adequados ao visitante. As passagens, referências estruturadas e sinais de segurança ficam no painel autorizado. [Medições e escolha da sincronização](desempenho.md)
 
 O agente separa regras de sistema, orientação de estilo, mensagens e passagens. Instruções embutidas reconhecidas são removidas na importação e na recuperação. Diretivas conhecidas recebem uma resposta local. As verificações de citações cobrem a integridade das referências. A cobertura de ataques e a correção factual exigem avaliações adicionais.
 

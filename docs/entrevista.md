@@ -20,4 +20,5 @@ Abra o Inbox fictício e selecione uma resposta citada. Mostre o trecho e a pág
 - Como investigar uma resposta com fonte incorreta? Separe relevância da recuperação, validade da citação, sustentação de cada afirmação e qualidade da contingência.
 - Por que validar a sessão e também usar RLS? A associação entre usuário e workspace ocorre no servidor. O papel restrito reduz o impacto de erros na camada de acesso a dados.
 - Como tratar falha e concorrência? Explique expiração do lease, liberação após erro, armazenamento transacional de mensagens e como o frontend distingue indisponibilidade, cota e credencial inválida.
+- Como medir a lentidão? Compare o RTT do PostgreSQL, as viagens dentro de uma transação, a espera do provedor e o intervalo de sincronização. Explique por que a interface pode reagir imediatamente antes do término da persistência. [Medições](desempenho.md)
 - O que falta para liberar o canal generativo? Discuta abuso distribuído, custo por workspace, identidade do visitante, revogação, observabilidade sem segredos e homologação com duas contas.

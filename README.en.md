@@ -1,6 +1,6 @@
 # ContextAI
 
-[Português (Brasil)](README.md) · [Public demo](https://context-ai-flax.vercel.app) · [v1.0.0 candidate](docs/release-v1.md)
+[Português (Brasil)](README.md) · [Public demo](https://context-ai-flax.vercel.app) · [v1.0.0 candidate](docs/release-v1.md) · [Performance notes](docs/desempenho.md)
 
 [MIT license](LICENSE) · [CI history](https://github.com/oliverzxr/context-ai/actions/workflows/ci.yml)
 
@@ -75,10 +75,10 @@ npm run test:auth
 python scripts/evaluate.py --base-url http://localhost:3000 --output .data/evaluation.json
 ```
 
-The Python runner checks retrieval, citation provenance, context, greetings, adversarial inputs and fallback. All 12 cases passed locally, with unchanged operational metrics. The account integration suite exercises the Supabase SDK against a local HTTP fixture. CI includes a native PostgreSQL and pgvector job.
+The Python runner checks retrieval, citation provenance, context, greetings, adversarial inputs, partial payment coverage and fallback. The account integration suite exercises the Supabase SDK against a local HTTP fixture. CI includes a native PostgreSQL and pgvector job. [Candidate results](docs/release-v1.md)
 
 The opt-in `npm run test:gemini -- --byok` exercises live RAG with synthetic documents using `GOOGLE_GENERATIVE_AI_API_KEY` from `.env.local`. To exercise the authenticated BYOK path, set `CONTEXT_TEST_LIVE_GEMINI=true` for the process and run `npm run test:auth:gemini`.
 
 ## Release limits
 
-The public demo uses lexical retrieval and extractive replies. Email confirmation and password recovery were verified manually against real Supabase and SMTP. Public signup, public BYOK and external generative chat remain disabled. The staging widget requires the owner's authenticated session on the loopback instance. PDFs require selectable text. Document filtering provides partial prompt-injection resistance. [Release checklist and test results](docs/release-v1.md)
+The public demo uses lexical retrieval and extractive replies. Email confirmation and password recovery were verified manually against real Supabase and SMTP. Public signup, public BYOK and external generative chat remain disabled. The staging widget requires the owner's authenticated session on the loopback instance and keeps citations, source details and security events in the operator-facing interfaces. PDFs require selectable text. Document filtering and security signals provide partial prompt-injection resistance. [Release checklist and test results](docs/release-v1.md)

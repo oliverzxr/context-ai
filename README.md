@@ -1,6 +1,6 @@
 # ContextAI
 
-[English](README.en.md) · [Demonstração pública](https://context-ai-flax.vercel.app) · [Candidata v1.0.0](docs/release-v1.md) · [Guia técnico](docs/entrevista.md)
+[English](README.en.md) · [Demonstração pública](https://context-ai-flax.vercel.app) · [Candidata v1.0.0](docs/release-v1.md) · [Guia técnico](docs/entrevista.md) · [Desempenho](docs/desempenho.md)
 
 [Licença MIT](LICENSE) · [Histórico de CI](https://github.com/oliverzxr/context-ai/actions/workflows/ci.yml)
 
@@ -66,7 +66,7 @@ flowchart LR
 - As respostas em streaming citam passagens numeradas. A aplicação valida os identificadores das citações e guarda trechos junto ao histórico. A cobertura de citações indica presença de evidência referenciada e não estima precisão factual.
 - Encaminhamento, atendimento humano, resolução e arquivamento registram eventos. O arquivamento preserva mensagens e métricas. Os gráficos agregam no fuso do navegador.
 - Cumprimentos, identidade e pedidos explícitos de atendimento usam a política local. Se faltar evidência para uma pergunta factual, o modo configurado encaminha, oferece atendimento ou envia uma mensagem. Uma oferta só muda a fila após a aceitação.
-- O widget compartilha o histórico com o Inbox. CSP limita onde o iframe pode ser incorporado. O token autoriza um histórico e a prévia autenticada também exige a sessão do proprietário, em localhost. A demonstração local usa respostas extrativas e fontes fictícias. O widget da demonstração hospedada fica desativado por padrão.
+- O widget compartilha a conversa com o Inbox. O visitante recebe a resposta final, enquanto citações, nomes de documentos, passagens e sinais de segurança ficam nas interfaces autorizadas. CSP limita a incorporação e a prévia privada exige sessão do proprietário em localhost. A demonstração local usa respostas extrativas de fontes fictícias, e o widget hospedado fica desativado por padrão.
 - A credencial BYOK é criptografada com AES-256-GCM e vinculada ao workspace. O navegador recebe estado e um identificador mascarado. A credencial do workspace alimenta geração e embeddings. O servidor aplica limites de requisições, tamanho, passagens e uma operação de IA simultânea por workspace.
 
 [Contrato da API](docs/api.md) · [Changelog](CHANGELOG.md) · [Licença MIT](LICENSE)
@@ -84,7 +84,7 @@ npm run test:auth
 python scripts/evaluate.py --base-url http://localhost:3000 --output .data/evaluation.json
 ```
 
-O executor Python usa um corpus fictício para avaliar recuperação, citações, continuidade, cumprimentos, manipulação e contingência. Os 12 casos passaram localmente, com indicadores operacionais inalterados. A suíte de contas executa o SDK Supabase contra um serviço simulado local. O CI inclui testes de armazenamento com PostgreSQL e pgvector nativos.
+O executor Python usa um corpus fictício para avaliar recuperação, citações, continuidade, cumprimentos, manipulação, contingência e cobertura parcial de pagamentos. A suíte de contas executa o SDK Supabase contra um serviço simulado local. O CI inclui testes de armazenamento com PostgreSQL e pgvector nativos. [Resultados da candidata](docs/release-v1.md)
 
 Os testes opt-in com Gemini usam a chave de um projeto gratuito em `.env.local`. Rode `npm run test:gemini -- --byok` para o fluxo de RAG e encaminhamento. Para testar BYOK na rota privada, defina `CONTEXT_TEST_LIVE_GEMINI=true` no processo e rode `npm run test:auth:gemini`. Use apenas documentos fictícios.
 
