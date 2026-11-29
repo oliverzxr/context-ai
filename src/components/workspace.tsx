@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight, BarChart3, BookOpen, ChevronDown, CircleHelp, FlaskConical, Layers2, MessageSquareMore, PanelLeftClose, PanelLeftOpen, Search, Settings2, Sparkles, Zap } from "lucide-react";
+import { ArrowUpRight, BarChart3, BookOpen, ChevronDown, CircleHelp, FlaskConical, Layers2, MessageSquareMore, PanelLeftClose, PanelLeftOpen, Plug, Search, Settings2, Sparkles, Zap } from "lucide-react";
 import type { AiConnection, Conversation, DocumentRecord, Metrics, Settings, Status, Thread, Workspace, WorkspaceAccount } from "@/lib/contracts";
 import { api, loadWorkspace, streamMessage, workspaceError } from "@/lib/client";
 import { Inbox } from "./inbox";
@@ -12,6 +12,7 @@ import { PreferencesView, usePreferences } from "./preferences";
 import { Playground } from "./ai";
 import { LanguageProvider, useLanguage } from "./language";
 import { AgentSettings, BootstrapState, Dashboard, Library } from "./views";
+import { Integrations } from "./integrations";
 
 const navigation = {
   inbox: { title: ["Inbox", "Inbox"], heading: ["Inbox", "Inbox"], icon: MessageSquareMore,
@@ -24,6 +25,8 @@ const navigation = {
     description: ["Configure the support agent and your workspace appearance.", "Configure o agente que atende seus clientes."] },
   playground: { title: ["Playground", "Playground"], heading: ["Playground", "Playground"], icon: FlaskConical,
     description: ["Test the agent against indexed sources in an isolated session.", "Teste o agente com fontes indexadas em uma sessão isolada."] },
+  integrations: { title: ["Integrations", "Integrações"], heading: ["Integrations", "Integrações"], icon: Plug,
+    description: ["Connect the website chat to your support inbox.", "Conecte o chat do site ao Inbox de atendimento."] },
   preferences: { title: ["Settings", "Configurações"], heading: ["Settings", "Configurações"], icon: Settings2,
     description: ["Choose the language and appearance of your workspace.", "Escolha o idioma e a aparência do workspace."] },
 } as const;
@@ -69,6 +72,35 @@ function WorkspaceContent() {
     );
     return () => { active = false; };
   }, []);
+
+  const canPollWeb = workspace?.mode === "demo" && view === "inbox" && !busy;
+  const selectedWebThread = workspace?.thread?.visitor === "Web visitor" ? workspace.thread.id : undefined;
+  useEffect(() => {
+    if (!canPollWeb) return;
+    let active = true;
+    let running = false;
+    async function refreshWeb() {
+      if (document.hidden || running) return;
+      running = true;
+      try {
+        const [conversations, thread] = await Promise.all([
+          api<Conversation[]>("conversations"),
+          selectedWebThread ? api<Thread>(`conversations/${selectedWebThread}`) : undefined,
+        ]);
+        if (active) setWorkspace((current) => current && ({
+          ...current, conversations, thread: thread && thread.id === current.thread?.id ? thread : current.thread,
+        }));
+      } catch { /* Keep the last loaded queue during a temporary polling failure. */ }
+      finally { running = false; }
+    }
+    const interval = window.setInterval(() => void refreshWeb(), 6_000);
+    window.addEventListener("focus", refreshWeb);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      window.removeEventListener("focus", refreshWeb);
+    };
+  }, [canPollWeb, selectedWebThread]);
 
   function describeError(failure: unknown) {
     setError(workspaceError(failure, locale));
@@ -323,6 +355,7 @@ function WorkspaceContent() {
           {view === "agent" && <AgentSettings key={JSON.stringify(workspace.settings)} initial={workspace.settings} mode={workspace.mode}
             busy={busy} save={save} connection={workspace.ai} updateConnection={updateConnection} />}
           {view === "playground" && <Playground mode={workspace.mode} settings={workspace.settings} connection={workspace.ai} openAgent={() => navigate("agent")} />}
+          {view === "integrations" && <Integrations />}
           {view === "preferences" && <>
             {workspace.account && <section className="view-panel onboarding" aria-labelledby="private-profile">
               <div className="view-heading"><div><h2 id="private-profile">{t("Workspace and account", "Workspace e conta")}</h2><p>{workspace.account.email}</p></div>
@@ -340,6 +373,8 @@ function WorkspaceContent() {
               </form>
             </section>}
             <PreferencesView />
+            <div className="settings-link-row"><button className="button secondary" type="button" onClick={() => navigate("integrations")}>
+              <Plug size={16} aria-hidden="true" />{t("Open integrations", "Abrir integrações")}</button></div>
           </>}
         </>}
         {view !== "inbox" && <footer className="app-footer">{demo ?

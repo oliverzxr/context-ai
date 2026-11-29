@@ -159,6 +159,27 @@ CREATE INDEX IF NOT EXISTS contextai_event_thread ON contextai.conversation_even
 CREATE INDEX IF NOT EXISTS contextai_retrieval ON contextai.chunks (workspace, embedding_model);
 CREATE INDEX IF NOT EXISTS contextai_document_chunks ON contextai.chunks (workspace, document);
 CREATE INDEX IF NOT EXISTS contextai_usage_window ON contextai.rate_limits (window_start);
+CREATE TABLE IF NOT EXISTS contextai.web_channels (
+  workspace text PRIMARY KEY REFERENCES contextai.workspaces(id) ON DELETE CASCADE,
+  id uuid NOT NULL UNIQUE DEFAULT gen_random_uuid(),
+  enabled boolean NOT NULL DEFAULT false,
+  origins text[] NOT NULL DEFAULT '{}',
+  accent text NOT NULL DEFAULT 'blue' CHECK (accent IN ('blue','slate')),
+  UNIQUE (workspace, id)
+);
+CREATE TABLE IF NOT EXISTS contextai.web_visitors (
+  token_hash text PRIMARY KEY,
+  workspace text NOT NULL,
+  channel uuid NOT NULL,
+  conversation uuid NOT NULL,
+  origin text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  FOREIGN KEY (workspace, channel) REFERENCES contextai.web_channels(workspace, id) ON DELETE CASCADE,
+  FOREIGN KEY (workspace, conversation) REFERENCES contextai.conversations(workspace, id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS contextai_web_expiry ON contextai.web_visitors (channel, created_at);
+ALTER TABLE contextai.web_channels ENABLE ROW LEVEL SECURITY;
+ALTER TABLE contextai.web_visitors ENABLE ROW LEVEL SECURITY;
 ALTER TABLE contextai.workspaces ENABLE ROW LEVEL SECURITY;
 ALTER TABLE contextai.pending_account_deletions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE contextai.gemini_credentials ENABLE ROW LEVEL SECURITY;

@@ -1,3 +1,5 @@
+"use client";
+
 import { CircleCheck, CircleDot, Clock3, Headphones, MessageSquare, Sparkles, TriangleAlert, X } from "lucide-react";
 import type { AgentProfile, Status } from "@/lib/contracts";
 import { useLanguage } from "./language";

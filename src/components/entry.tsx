@@ -97,15 +97,15 @@ function EntryContent({ enabled, initial }: { enabled: boolean; initial: AuthVie
     <div className="entry-grid">
       <section className="entry-story" aria-labelledby="entry-title">
         <h1 id="entry-title">{t("Support that shows its work.", "Atendimento com evidências.")}</h1>
-        <p>{t("Answer from your knowledge base, show the source, and bring in a person when the agent needs help.",
-          "Responda com a sua base de conhecimento, mostre a fonte e envolva um atendente quando o agente precisar de ajuda.")}</p>
+        <p>{t("ContextAI connects your support inbox to a knowledge base. Gemini can answer from your documents using your own key. Operators can take over whenever a conversation needs a person.",
+          "O ContextAI conecta o Inbox de atendimento à sua base de conhecimento. O Gemini usa sua própria chave para responder com base nos documentos. Um atendente pode assumir a conversa a qualquer momento.")}</p>
         <div className="entry-example">
           <div><span className="entry-example-icon"><MessageSquareText size={19} aria-hidden="true" /></span><div>
-            <strong>{t("What is the return window?", "Qual é o prazo de devolução?")}</strong>
+            <strong>{t("Example from a fictional store", "Exemplo de uma loja fictícia")}</strong>
             <p>{t("The return window is 30 days after delivery.", "O prazo é de 30 dias após a entrega.")}</p>
           </div></div>
           <div><span className="entry-example-icon"><BookOpen size={19} aria-hidden="true" /></span><div>
-            <strong>{t("Returns and exchanges", "Trocas e devoluções")}</strong><p>{t("Example source · Fieldwork Supply", "Fonte de exemplo · Fieldwork Supply")}</p>
+            <strong>{t("Returns and exchanges", "Trocas e devoluções")}</strong><p>{t("Fictional source · Fieldwork Supply", "Fonte fictícia · Fieldwork Supply")}</p>
           </div></div>
           <div><span className="entry-example-icon"><Headphones size={19} aria-hidden="true" /></span><div>
             <strong>{t("Human handoff", "Encaminhamento humano")}</strong><p>{t("Step in when the knowledge base has no answer.", "Assuma a conversa quando a base não tiver a resposta.")}</p>

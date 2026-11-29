@@ -90,17 +90,19 @@ export async function thread(query: Query, workspace: string, id: string): Promi
 }
 
 export async function createConversation(db: Database, workspace: string) {
-  return db.transaction(async (query) => {
-    await query("SELECT id FROM contextai.workspaces WHERE id = $1 FOR UPDATE", [workspace]);
-    const [{ count }] = await query<{ count: number }>(
-      "SELECT count(*)::int FROM contextai.conversations WHERE workspace = $1", [workspace]);
-    if (count >= LIMITS.conversations) throw new AppError(409, "inbox_full", "This workspace has reached 50 conversations.");
-    const [record] = await query<Conversation>(`
-      INSERT INTO contextai.conversations (workspace, title) VALUES ($1, 'New conversation')
-      RETURNING ${conversationFields}`, [workspace]);
-    const event = await recordEvent(query, workspace, record.id, "created");
-    return { ...record, messages: [], events: [event] };
-  });
+  return db.transaction((query) => createThread(query, workspace));
+}
+
+export async function createThread(query: Query, workspace: string, visitor = "Demo visitor", title = "New conversation") {
+  await query("SELECT id FROM contextai.workspaces WHERE id = $1 FOR UPDATE", [workspace]);
+  const [{ count }] = await query<{ count: number }>(
+    "SELECT count(*)::int FROM contextai.conversations WHERE workspace = $1", [workspace]);
+  if (count >= LIMITS.conversations) throw new AppError(409, "inbox_full", "This workspace has reached 50 conversations.");
+  const [record] = await query<Conversation>(`
+    INSERT INTO contextai.conversations (workspace, title, visitor) VALUES ($1, $2, $3)
+    RETURNING ${conversationFields}`, [workspace, title, visitor]);
+  const event = await recordEvent(query, workspace, record.id, "created");
+  return { ...record, messages: [], events: [event] };
 }
 
 export async function settings(query: Query, workspace: string): Promise<Settings> {

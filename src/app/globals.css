@@ -797,7 +797,11 @@ svg { flex: none; }
 .trial-handoff { color: var(--waiting); }
 .playground-form { margin:0; padding:12px; border-top:1px solid var(--line); }
 @media (max-width: 850px) { .playground-layout { grid-template-columns: minmax(0,1fr); } }
-@media (max-width: 720px) { .nav { grid-template-columns: repeat(6,minmax(0,1fr)); } }
+@media (max-width: 720px) { .nav { grid-template-columns: repeat(7,minmax(0,1fr)); } }
+.web-instructions { display: grid; gap: 12px; }
+.web-instructions code { overflow-wrap: anywhere; }
+.web-instructions .button { justify-self: start; max-width: 100%; white-space: normal; }
+.settings-link-row { margin-top: 12px; }
 @media (max-width: 460px) { .agent-options { grid-template-columns: minmax(0,1fr); } }
 
 .entry-shell, .account-shell { min-height: 100dvh; padding: 28px clamp(18px,5vw,78px); }

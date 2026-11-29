@@ -131,6 +131,14 @@ export interface Workspace {
   account?: WorkspaceAccount;
 }
 
+export interface WebChannel {
+  id: string | null;
+  enabled: boolean;
+  origins: string[];
+  accent: "blue" | "slate";
+  available: boolean;
+}
+
 export interface PlaygroundRun {
   content: string;
   citations: Citation[];

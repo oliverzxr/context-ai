@@ -14,6 +14,7 @@ import { embeddings, retrieve } from "./retrieval";
 import * as credentials from "./credentials";
 import { configuredEmbeddingModel, demoRuntime, googleRuntime, vectorSpace, type Runtime } from "./provider";
 import * as store from "./store";
+import * as webChannel from "./web-channel";
 
 const sessionCookie = "contextai_session";
 const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
@@ -49,6 +50,9 @@ const trialSchema = messageSchema.extend({
 }).strict();
 const json = (data: unknown, status = 200) => NextResponse.json(data, { status, headers: { "Cache-Control": "no-store" } });
 const loopbackHost = /^(localhost|127\.0\.0\.1|\[::1\])(?::(\d{1,5}))?$/i;
+const webOrigin = z.string().max(255).refine(webChannel.exactWebOrigin);
+const webSettingsSchema = z.object({ enabled: z.boolean(), origins: z.array(webOrigin).max(10),
+  accent: z.enum(["blue", "slate"]) }).strict().refine(({ enabled, origins }) => !enabled || origins.length > 0);
 
 export function forbidCrossOrigin(request: NextRequest) {
   const origin = request.headers.get("origin");
@@ -247,6 +251,7 @@ async function reindex(db: Database, workspace: string, signal: AbortSignal, acc
 
 async function dispatch(request: NextRequest, path: string[]) {
   if (request.method !== "GET") forbidCrossOrigin(request);
+  if (path[0] === "web") return dispatchWeb(request, path);
   if (path[0] === "auth" || path[0] === "private") {
     const env = requireAuthConfig();
     const inputOrigin = request.headers.get("origin");
@@ -273,6 +278,33 @@ async function dispatch(request: NextRequest, path: string[]) {
   return dispatchWorkspace(request, path, db, await session(db, request));
 }
 
+async function dispatchWeb(request: NextRequest, path: string[]) {
+  const [, channelId, action] = path;
+  if (path.length !== 3 || !z.uuid().safeParse(channelId).success || !webChannel.webDemoAllowed()) {
+    throw new AppError(404, "web_channel_missing", "This web channel is unavailable.");
+  }
+  const db = await database();
+  if (action === "session" && request.method === "POST") {
+    const { origin } = await readJson(request, z.object({ origin: webOrigin }).strict());
+    const { channel, token, conversation } = await webChannel.openVisitor(db, channelId, origin);
+    return json({ token, ...await webChannel.visitorSnapshot(db.query, channel, conversation) }, 201);
+  }
+  if (!(action === "thread" && request.method === "GET") && !(action === "message" && request.method === "POST")) {
+    throw new AppError(404, "not_found", "This endpoint does not exist.");
+  }
+  const { channel, id } = await webChannel.requireVisitor(db, channelId, request.headers.get("authorization"),
+    request.headers.get("x-contextai-parent"), request.method === "POST");
+  if (action === "thread") return json(await webChannel.visitorSnapshot(db.query, channel, id));
+  const { content, locale } = await readJson(request, messageSchema);
+  const lease = randomUUID();
+  const { status, count } = await store.reserveTurn(db, channel.workspace, id, lease);
+  try {
+    const saved = await commitVisitorTurn(db, channel.workspace, id, lease, status, count, content,
+      () => {}, request.signal, { examplesOnly: true, locale });
+    return json(await webChannel.visitorSnapshot(db.query, channel, saved));
+  } finally { await store.releaseTurn(db.query, channel.workspace, id, lease).catch(() => {}); }
+}
+
 async function dispatchWorkspace(request: NextRequest, path: string[], db: Database, workspace: string | null,
   accountByok?: boolean, email?: string) {
   const privateAccount = accountByok !== undefined;
@@ -289,6 +321,13 @@ async function dispatchWorkspace(request: NextRequest, path: string[], db: Datab
     return json(await credentials.connection(db.query, workspace));
   }
   if (mode !== "demo" && !privateAccount) await credentials.requireLocalAccess(db.query, workspace);
+  if (route === "integrations/web") {
+    if (method === "GET") return json(await webChannel.adminChannel(db.query, workspace, privateAccount));
+    if (method === "PUT") {
+      const input = await readJson(request, webSettingsSchema);
+      return json(await webChannel.saveChannel(db, workspace, privateAccount, { ...input, origins: [...new Set(input.origins)] }));
+    }
+  }
   if (accountByok === false && path[0] === "ai") {
     throw new AppError(403, "account_byok_disabled", "Gemini is unavailable for private workspaces on this instance.");
   }
