@@ -10,7 +10,7 @@ const document = `<!doctype html>
 <body><main class="chat">
 <header><span id="avatar" class="chat-avatar" aria-hidden="true">✧</span><div><strong id="agent">ContextAI</strong><p id="company"></p></div>
 <button id="close" type="button" aria-label="Close chat">×</button></header>
-<div id="transcript" class="transcript" aria-label="Messages" tabindex="0"></div>
+<div id="transcript" class="transcript" role="log" aria-live="polite" aria-label="Messages" tabindex="0"></div>
 <div id="suggestions" class="suggestions"></div>
 <p id="status" class="chat-status" role="status"></p>
 <form id="message-form" hidden><label id="message-label" for="message">Your message</label>

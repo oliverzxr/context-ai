@@ -17,6 +17,8 @@ The published demo uses fictional data and extractive replies on Vercel Hobby an
 
 Open Avery’s conversation and select a citation. Start a new thread and ask “How long does standard shipping take?” followed by “What is the capital of Iceland?” to trigger a handoff. Take the conversation, send an operator reply, then resolve, archive, and restore the thread. Import a text-based PDF, TXT, or Markdown file in **Data** and use **Playground** to test a question without changing the queue or operational metrics.
 
+In the local demo, go to **Integrations**, enable the web channel, and save the prefilled origin. Open the fictional store, start a chat, and request an operator. Take the web conversation in the Inbox and watch the reply arrive in the widget. [Widget screenshot](docs/screenshots/widget.png)
+
 ## Local setup
 
 Use Node.js 24. The demo starts without API keys or external services.
@@ -41,7 +43,10 @@ flowchart LR
     Auth --> API
     API --> Scope["Workspace scope and RLS"]
     Scope --> Postgres["PostgreSQL + pgvector"]
-    API --> RAG["Extraction, embeddings and retrieval"]
+    Widget["Embedded chat"] --> VisitorSession["Visitor session and limits"]
+    VisitorSession --> API
+    API --> Policy["Intent, language and fallback"]
+    Policy --> RAG["Extraction, embeddings and retrieval"]
     RAG --> Postgres
     RAG --> Reply["Extractive reply or Gemini BYOK"]
     Reply --> Evidence["Validated citation references"]
@@ -52,6 +57,8 @@ flowchart LR
 - The server verifies the account and resolves its private workspace. Private data queries use a non-owner role with transaction-scoped row-level security. Demo sessions and private workspaces use separate entry points.
 - The RAG pipeline extracts text, indexes passages and retrieves by workspace and embedding space. Switching the embedding model requires reindexing. Citation validation protects reference integrity. Citation coverage measures the presence of evidence references.
 - Human handling pauses automated replies. Resolved threads can be archived and restored while preserving transcripts, citations, events, and metrics. Daily activity uses the browser’s time zone.
+- Greetings, agent identity and explicit requests for a human use local policy. Factual questions use evidence retrieval with recent, relevant conversation context. Missing evidence can trigger transfer, offer support or return fallback copy.
+- A scoped visitor token authorizes each embedded transcript. Allowed origins and CSP restrict framing. The web channel uses extractive responses over seeded fictional sources. Public demo hosting requires an explicit `CONTEXTAI_WEB_DEMO_ENABLED=true` flag.
 - A workspace key is encrypted using AES-256-GCM and the workspace ID as associated data. Browsers receive status and a masked suffix. Upload limits, atomic quotas and a per-thread lease keep requests bounded.
 
 [HTTP API](docs/api.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE)
@@ -69,7 +76,7 @@ npm run test:auth
 python scripts/evaluate.py --base-url http://localhost:3000 --output .data/evaluation.json
 ```
 
-The Python runner evaluates source retrieval, citation provenance, expected facts, context, an unsupported question and an embedded instruction. All six cases passed locally for this candidate, with 269–542 ms latency and unchanged operational metrics. The account integration suite exercises the Supabase SDK against a local HTTP fixture. CI includes a native PostgreSQL and pgvector job.
+The Python runner checks retrieval, citation provenance, context, greetings, adversarial inputs and fallback. All 12 cases passed locally, with unchanged operational metrics. The account integration suite exercises the Supabase SDK against a local HTTP fixture. CI includes a native PostgreSQL and pgvector job.
 
 The opt-in `npm run test:gemini -- --byok` exercises live RAG with synthetic documents using `GOOGLE_GENERATIVE_AI_API_KEY` from `.env.local`. To exercise the authenticated BYOK path, set `CONTEXT_TEST_LIVE_GEMINI=true` for the process and run `npm run test:auth:gemini`.
 

@@ -36,8 +36,10 @@ export interface AiConnection {
 export interface WorkspaceAccount {
   email: string;
   workspaceName: string;
+  workspaceMark: typeof workspaceMarks[number];
   onboardingHidden: boolean;
 }
+export const workspaceMarks = ["layers", "message", "initials"] as const;
 export const supportStatuses = ["open", "waiting", "handling", "resolved"] as const;
 export type Status = typeof supportStatuses[number];
 export const statusTransitions: Record<Status, readonly Status[]> = {

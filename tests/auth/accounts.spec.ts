@@ -20,13 +20,20 @@ test("verifies email, protects workspaces, resets passwords and removes the acco
   await page.getByLabel("Verification code").fill("123456");
   await page.getByRole("button", { name: "Verify your email" }).click();
   await expect(page.getByRole("heading", { name: "Set up your workspace" })).toBeVisible();
+  const initialWorkspace = await (await page.request.get("/api/private/workspace")).json();
+  expect(initialWorkspace.settings).toMatchObject({ name: "Assistente", instructions: "" });
   const created = await page.request.post("/api/private/conversations");
   expect(created.status()).toBe(201);
   const { id } = await created.json();
   await page.getByRole("button", { name: "Name workspace" }).click();
   await page.getByLabel("Workspace name").fill("Fieldwork Private");
+  await page.getByLabel("Workspace mark").selectOption("initials");
   await page.getByRole("button", { name: "Save workspace" }).click();
   await expect(page.getByText("Fieldwork Private", { exact: true }).first()).toBeVisible();
+  await expect(page.locator(".workspace-mark[data-mark='initials']")).toHaveText("FP");
+  await page.reload();
+  await expect(page.locator(".workspace-mark[data-mark='initials']")).toHaveText("FP");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
   expect((await page.context().cookies()).some((cookie) => cookie.name.startsWith("contextai-auth") && cookie.httpOnly && cookie.sameSite === "Lax")).toBe(true);
 
   const stranger = await browser.newContext();

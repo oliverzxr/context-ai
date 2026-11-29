@@ -16,6 +16,8 @@ ALTER TABLE contextai.workspaces ADD COLUMN IF NOT EXISTS tone text NOT NULL DEF
 ALTER TABLE contextai.workspaces ADD COLUMN IF NOT EXISTS reply_language text NOT NULL DEFAULT 'auto';
 ALTER TABLE contextai.workspaces ADD COLUMN IF NOT EXISTS owner_user_id uuid UNIQUE;
 ALTER TABLE contextai.workspaces ADD COLUMN IF NOT EXISTS workspace_name text NOT NULL DEFAULT 'My workspace';
+ALTER TABLE contextai.workspaces ADD COLUMN IF NOT EXISTS workspace_mark text NOT NULL DEFAULT 'layers'
+  CHECK (workspace_mark IN ('layers','message','initials'));
 ALTER TABLE contextai.workspaces ADD COLUMN IF NOT EXISTS onboarding_hidden boolean NOT NULL DEFAULT false;
 ALTER TABLE contextai.workspaces ADD COLUMN IF NOT EXISTS agent_profile jsonb NOT NULL DEFAULT '{}';
 ALTER TABLE contextai.workspaces ALTER COLUMN name SET DEFAULT 'Assistente';
@@ -219,7 +221,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON contextai.conversations, contextai.conve
   contextai.messages, contextai.documents, contextai.chunks, contextai.gemini_credentials,
   contextai.rate_limits TO contextai_runtime;
 GRANT SELECT ON contextai.workspaces TO contextai_runtime;
-GRANT UPDATE (name, instructions, auto_handoff, tone, reply_language, workspace_name, onboarding_hidden, agent_profile)
+GRANT UPDATE (name, instructions, auto_handoff, tone, reply_language, workspace_name, workspace_mark, onboarding_hidden, agent_profile)
   ON contextai.workspaces TO contextai_runtime;
 DROP POLICY IF EXISTS account_scope ON contextai.workspaces;
 CREATE POLICY account_scope ON contextai.workspaces TO contextai_runtime

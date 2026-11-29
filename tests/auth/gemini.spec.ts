@@ -39,6 +39,24 @@ test("uses a workspace-owned Gemini key for live indexing and an isolated cited 
   expect(result.embeddingModel).toBe("gemini-embedding-2");
   expect(result.content).toMatch(/(?:11|eleven) business days/i);
   expect(result.citations.some(({ name }) => name === source)).toBe(true);
+  const program = "Selecao Orbita.txt";
+  const selection = await request.post("/api/private/documents", { multipart: {
+    file: { name: program, mimeType: "text/plain", buffer: Buffer.from(
+      "O programa fictício de estágio Órbita seleciona candidatos em três etapas: formulário online, desafio de lógica e entrevista com a equipe.") },
+  } });
+  expect(selection.status()).toBe(201);
+  const previousQuestion = "Como funciona o processo seletivo do programa fictício de estágio Órbita?";
+  const contextual = await request.post("/api/private/playground", { data: {
+    content: "Quais são as etapas?", locale: "pt-BR", history: [{ role: "visitor", content: previousQuestion }],
+  } });
+  expect(contextual.status()).toBe(200);
+  const followUp = await contextual.json() as PlaygroundRun;
+  expect(followUp.content).toMatch(/formul[áa]rio|desafio de l[óo]gica|entrevista/i);
+  expect(followUp.citations.some(({ name }) => name === program)).toBe(true);
+  const social = await request.post("/api/private/playground", { data: { content: "eae" } });
+  expect(social.status()).toBe(200);
+  expect(await social.json()).toMatchObject({ outcome: "social", generationModel: "conversation-policy",
+    embeddingModel: "none", citations: [], simulatedHandoff: false });
   expect((await workspace()).conversations).toEqual([]);
   const another = await playwright.request.newContext({ baseURL: "http://localhost:3211" });
   try {

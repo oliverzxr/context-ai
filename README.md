@@ -19,6 +19,7 @@ A demonstração publicada roda em Vercel Hobby e Supabase Free com dados fictí
 2. Inicie uma conversa e pergunte “Qual é o prazo da entrega padrão?”. Pergunte depois “Qual é a capital da Islândia?” para ver um encaminhamento por falta de evidência.
 3. Assuma o atendimento, responda como atendente e resolva a conversa. Arquive e restaure para conferir o histórico e a busca.
 4. Importe um PDF com texto, TXT ou Markdown em **Dados**. Use o **Playground** para testar sem alterar a fila ou os indicadores.
+5. Na demonstração local, abra **Integrações**, ative o canal web e salve a origem preenchida. Abra o site fictício, inicie o chat e peça um atendente. A conversa aparece no Inbox e a resposta do operador volta ao widget. [Captura do widget](docs/screenshots/widget.png)
 
 ## Execute localmente
 
@@ -50,7 +51,10 @@ flowchart LR
     Auth --> API
     API --> Escopo["Sessão e escopo do workspace"]
     Escopo --> Banco["PostgreSQL + pgvector"]
-    API --> RAG["Extração, embeddings e recuperação"]
+    Widget["Widget em iframe"] --> Visitante["Sessão do visitante e limites"]
+    Visitante --> API
+    API --> Politica["Intenção, idioma e contingência"]
+    Politica --> RAG["Extração, embeddings e recuperação"]
     RAG --> Banco
     RAG --> Agente["Respostas extrativas ou Gemini BYOK"]
     Agente --> Citacao["Resposta e citações"]
@@ -62,6 +66,8 @@ flowchart LR
 - PDF, TXT e Markdown são extraídos e divididos em passagens. O pgvector recupera as mais próximas dentro do workspace e do modelo de embeddings. Uma troca de modelo de embeddings exige reindexação.
 - As respostas em streaming citam passagens numeradas. A aplicação valida os identificadores das citações e guarda trechos junto ao histórico. A cobertura de citações indica presença de evidência referenciada e não estima precisão factual.
 - Encaminhamento, atendimento humano, resolução e arquivamento registram eventos. O arquivamento preserva mensagens e métricas. Os gráficos agregam no fuso do navegador.
+- Cumprimentos, identidade e pedidos explícitos de atendimento usam a política local. Se faltar evidência para uma pergunta factual, o modo configurado encaminha, oferece atendimento ou envia uma mensagem. Uma oferta só muda a fila após a aceitação.
+- O widget compartilha o histórico com o Inbox. As origens autorizadas limitam a incorporação com CSP. O token da sessão autoriza a leitura e escrita de uma conversa. O widget usa respostas extrativas e fontes fictícias. Em hospedagem de demonstração, fica desativado por padrão via `CONTEXTAI_WEB_DEMO_ENABLED`.
 - A credencial BYOK é criptografada com AES-256-GCM e vinculada ao workspace. O navegador recebe estado e um identificador mascarado. A credencial do workspace alimenta geração e embeddings. Limites de consumo, upload e concorrência por conversa são aplicados no servidor.
 
 [Contrato da API](docs/api.md) · [Changelog](CHANGELOG.md) · [Licença MIT](LICENSE)
@@ -79,7 +85,7 @@ npm run test:auth
 python scripts/evaluate.py --base-url http://localhost:3000 --output .data/evaluation.json
 ```
 
-O executor Python importa um corpus fictício e verifica fontes recuperadas, citações, fatos esperados, continuidade, encaminhamento e uma instrução adversarial em documento. Na validação local desta candidata, os seis casos passaram, com latências de 269 a 542 ms e indicadores operacionais inalterados. A suíte de contas executa o SDK Supabase contra um serviço simulado local. O CI inclui testes de armazenamento com PostgreSQL e pgvector nativos.
+O executor Python usa um corpus fictício para avaliar recuperação, citações, continuidade, cumprimentos, manipulação e contingência. Os 12 casos passaram localmente, com indicadores operacionais inalterados. A suíte de contas executa o SDK Supabase contra um serviço simulado local. O CI inclui testes de armazenamento com PostgreSQL e pgvector nativos.
 
 Os testes opt-in com Gemini usam a chave de um projeto gratuito em `.env.local`. Rode `npm run test:gemini -- --byok` para o fluxo de RAG e encaminhamento. Para testar BYOK na rota privada, defina `CONTEXT_TEST_LIVE_GEMINI=true` no processo e rode `npm run test:auth:gemini`. Use apenas documentos fictícios.
 

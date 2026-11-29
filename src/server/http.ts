@@ -3,9 +3,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { accountProfile, privateWorkspace, updateAccountProfile } from "./accounts";
 import { accountAction, handleAccountAction, requireAuthConfig, verifiedAccount } from "./auth";
-import { agentAvatars, detailLevels, fallbackModes, geminiModels, replyLanguages, supportStatuses, tones, type Message, type PlaygroundRun, type StreamEvent, type Workspace } from "@/lib/contracts";
+import { agentAvatars, detailLevels, fallbackModes, geminiModels, replyLanguages, supportStatuses, tones, workspaceMarks, type Message, type PlaygroundRun, type StreamEvent, type Workspace } from "@/lib/contracts";
 import { answer } from "./answer";
-import { contextualQuery, conversationalReply, hasSecret, replyLocale, unsafePassage } from "./conversation";
+import { contextualQuery, conversationalReply, extractiveQuery, hasSecret, replyLocale, unsafePassage } from "./conversation";
 import { config, LIMITS } from "./config";
 import { database, ensureAccountIsolation, scopedDatabase, type Database } from "./db";
 import { AppError, publicError } from "./errors";
@@ -197,7 +197,8 @@ async function runAnswer(db: Database, workspace: string, question: string, sett
   }
   const runtime = options.examplesOnly ? demoRuntime : await credentials.runtimeFor(db.query, workspace, options.accountByok);
   const contextual = contextualQuery(question, history);
-  let search = contextual;
+  const expanded = runtime.kind === "demo" ? extractiveQuery(contextual) : contextual;
+  let search = expanded;
   let evidence = await retrieve(db.query, workspace, search, signal, runtime, options.examplesOnly);
   if (!evidence.length && (search !== question || (runtime.kind === "generative" && settings.profile?.company &&
     /\b(?:program[am]?|selec[aã]o|process[eo]|etapas|stages)\b/i.test(question)))) {
@@ -333,7 +334,7 @@ async function dispatchWorkspace(request: NextRequest, path: string[], db: Datab
   }
   if (privateAccount && route === "profile" && method === "PATCH") {
     const patch = await readJson(request, z.object({ workspaceName: string(48).optional(),
-      onboardingHidden: z.boolean().optional() }).strict());
+      onboardingHidden: z.boolean().optional(), workspaceMark: z.enum(workspaceMarks).optional() }).strict());
     await store.chargeMutation(db, workspace, "edit", privateAccount);
     return json(await updateAccountProfile(db.query, workspace, patch));
   }

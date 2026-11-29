@@ -59,8 +59,12 @@ def check_case(case, run):
             ) for item in cited
         ),
     }
-    if case["outcome"] == "insufficient":
+    if case["outcome"] in {"insufficient", "offered", "social", "blocked"}:
         checks["no_citations"] = not cited
+    if case.get("local_policy"):
+        checks["no_provider"] = run["generationModel"] == "conversation-policy" and run["embeddingModel"] == "none"
+    if answer_match := case.get("answer_match"):
+        checks["expected_message"] = re.search(answer_match, run["content"], re.IGNORECASE) is not None
     if source := case.get("source"):
         checks["expected_source_retrieved"] = any(item["name"] == source for item in evidence.values())
         checks["expected_source_cited"] = any(item["name"] == source for item in cited)
@@ -86,7 +90,8 @@ def check_case(case, run):
 
 
 def evaluate(workspace, fixture):
-    if workspace.request("workspace")["mode"] != "demo":
+    bootstrap = workspace.request("workspace")
+    if bootstrap["mode"] != "demo":
         raise ValueError("The runner requires demo mode and makes no paid or provider calls.")
     initial_metrics = workspace.request("metrics")
     uploaded = []
@@ -96,12 +101,16 @@ def evaluate(workspace, fixture):
         for doc in fixture["documents"]:
             uploaded.append(workspace.upload(doc)["id"])
         for case in fixture["cases"]:
-            request = {"content": case["question"], "history": history.get(case.get("after"), [])}
+            previous = history.get(case.get("after"), [])
+            request = {"content": case["question"], "history": previous}
+            if fallback := case.get("fallback"):
+                original = bootstrap["settings"]
+                request["settings"] = {**original, "profile": {**original.get("profile", {}), "fallback": fallback}}
             run = workspace.request("playground", "POST", request)
-            history[case["id"]] = [
+            history[case["id"]] = (previous + [
                 {"role": "visitor", "content": case["question"]},
-                {"role": "agent", "content": run["content"]},
-            ]
+                {"role": "agent", "content": run["content"], "outcome": run["outcome"]},
+            ])[-4:]
             results.append(check_case(case, run))
     finally:
         for doc_id in uploaded:

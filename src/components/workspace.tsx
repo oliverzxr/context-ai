@@ -6,7 +6,7 @@ import { ArrowUpRight, BarChart3, BookOpen, ChevronDown, CircleHelp, FlaskConica
 import type { AiConnection, Conversation, DocumentRecord, Metrics, Settings, Status, Thread, Workspace, WorkspaceAccount } from "@/lib/contracts";
 import { api, loadWorkspace, streamMessage, workspaceError } from "@/lib/client";
 import { Inbox } from "./inbox";
-import { Brand, Notice } from "./ui";
+import { Brand, initials, Notice } from "./ui";
 import { useThemeEnvironment } from "./theme";
 import { PreferencesView, usePreferences } from "./preferences";
 import { Playground } from "./ai";
@@ -241,7 +241,7 @@ function WorkspaceContent() {
     });
   }
 
-  function updateProfile(patch: Partial<Pick<WorkspaceAccount, "workspaceName" | "onboardingHidden">>) {
+  function updateProfile(patch: Partial<Omit<WorkspaceAccount, "email">>) {
     return run(async () => {
       const saved = await api<Omit<WorkspaceAccount, "email">>("profile", "PATCH", patch);
       setWorkspace((current) => current?.account ? { ...current, account: { ...current.account, ...saved } } : current);
@@ -256,6 +256,7 @@ function WorkspaceContent() {
   const waiting = conversations.filter((item) => item.status === "waiting").length;
   const resolved = conversations.filter((item) => item.status === "resolved").length;
   const accountName = workspace?.account?.workspaceName;
+  const workspaceMark = workspace?.account?.workspaceMark ?? "layers";
   const workspaceName = accountName === "My workspace" ? t("My workspace", "Meu workspace") :
     accountName ?? (demo ? "Fieldwork Supply" : t("Support workspace", "Workspace de atendimento"));
   return <div className="app-shell" data-view={view} data-density={preferences.compact ? "compact" : "comfortable"} data-rail={railCollapsed ? "compact" : "full"}>
@@ -272,7 +273,9 @@ function WorkspaceContent() {
       </div>
       {mode && <details className="workspace-switch">
         <summary className="workspace-label" title={workspaceName}>
-          <span className="workspace-mark"><Layers2 size={16} aria-hidden="true" /></span>
+          <span className="workspace-mark" data-mark={workspaceMark} aria-hidden="true">
+            {workspaceMark === "initials" ? initials(workspaceName) : workspaceMark === "message" ? <MessageSquareMore size={16} /> : <Layers2 size={16} />}
+          </span>
           <span className="workspace-identity"><strong>{workspaceName}</strong><small>{t("Customer support", "Suporte ao cliente")}</small></span>
           <ChevronDown className="workspace-chevron" size={14} aria-hidden="true" />
         </summary>
@@ -357,21 +360,37 @@ function WorkspaceContent() {
           {view === "playground" && <Playground mode={workspace.mode} settings={workspace.settings} connection={workspace.ai} openAgent={() => navigate("agent")} />}
           {view === "integrations" && <Integrations />}
           {view === "preferences" && <>
-            {workspace.account && <section className="view-panel onboarding" aria-labelledby="private-profile">
-              <div className="view-heading"><div><h2 id="private-profile">{t("Workspace and account", "Workspace e conta")}</h2><p>{workspace.account.email}</p></div>
-                <Link href="/account" className="button secondary">{t("Manage account", "Gerenciar conta")}</Link></div>
-              <form className="ai-form workspace-profile-form" key={workspace.account.workspaceName} onSubmit={(event) => {
+            {workspace.account && <div className="preferences-layout onboarding">
+            <section className="view-panel" aria-labelledby="private-profile">
+              <div className="view-heading"><div><h2 id="private-profile">Workspace</h2>
+                <p>{t("Set a name and a visual identifier for your inbox.", "Escolha o nome e o identificador visual do Inbox.")}</p></div></div>
+              <form className="ai-form workspace-profile-form" key={workspace.account.workspaceName + workspaceMark} onSubmit={(event) => {
                 event.preventDefault();
-                const name = new FormData(event.currentTarget).get("workspaceName");
-                if (typeof name === "string" && name.trim()) void updateProfile({ workspaceName: name.trim() });
+                const data = new FormData(event.currentTarget);
+                const name = data.get("workspaceName");
+                const mark = data.get("workspaceMark");
+                if (typeof name === "string" && name.trim() && (mark === "layers" || mark === "initials" || mark === "message")) {
+                  void updateProfile({ workspaceName: name.trim(), workspaceMark: mark });
+                }
               }}>
                 <label>{t("Workspace name", "Nome do workspace")}<input name="workspaceName" defaultValue={workspaceName} required maxLength={48} /></label>
+                <label>{t("Workspace mark", "Identidade do workspace")}<select name="workspaceMark" defaultValue={workspaceMark}>
+                  <option value="layers">{t("Layers", "Camadas")}</option><option value="message">{t("Chat", "Conversa")}</option>
+                  <option value="initials">{t("Initials", "Iniciais")}</option>
+                </select></label>
                 <div className="ai-actions"><button className="button primary" disabled={busy}>{t("Save workspace", "Salvar workspace")}</button>
                   {workspace.account.onboardingHidden && <button className="button secondary" type="button" disabled={busy} onClick={async () => {
                     if (await updateProfile({ onboardingHidden: false })) navigate("inbox", false);
                   }}>{t("Resume setup", "Retomar configuração")}</button>}</div>
               </form>
-            </section>}
+            </section>
+            <section className="view-panel" aria-labelledby="account-options">
+              <div className="view-heading"><div><h2 id="account-options">{t("My account", "Minha conta")}</h2><p>{workspace.account.email}</p></div></div>
+              <div className="provider-note"><h3>{t("Security and privacy", "Segurança e privacidade")}</h3>
+                <p>{t("Manage your password, session and account deletion.", "Gerencie sua senha, sessão e exclusão da conta.")}</p>
+                <Link href="/account" className="button secondary">{t("Manage account", "Gerenciar conta")}</Link></div>
+            </section>
+            </div>}
             <PreferencesView />
             <div className="settings-link-row"><button className="button secondary" type="button" onClick={() => navigate("integrations")}>
               <Plug size={16} aria-hidden="true" />{t("Open integrations", "Abrir integrações")}</button></div>

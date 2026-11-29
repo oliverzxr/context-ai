@@ -96,6 +96,26 @@ export function contextualQuery(question: string, history: Message[]) {
   return previous ? `${question}\n${previous.content.slice(0, 450)}` : question;
 }
 
+const deliveryTopic = /\bentregas?\b/;
+const deadlineTopics = [/\bdevoluc(?:ao|oes)\b/, deliveryTopic, /\btrocas?\b/];
+export function extractiveDeadline(question: string) {
+  const text = wordsOnly(question);
+  return /\bprazo\b/.test(text) ? deadlineTopics.find((topic) => topic.test(text)) : undefined;
+}
+
+export function citedDeadline(text: string, topic: RegExp) {
+  const normalized = wordsOnly(text);
+  const subject = topic === deliveryTopic ? normalized.replace(/\b(?:apos|da data d[ae]) (?:a )?entrega\b/g, "") : normalized;
+  return topic.test(subject) && /\b\d+\b/.test(normalized) &&
+    /\b(?:dias?|semanas?|mes(?:es)?|horas?)\b/.test(normalized);
+}
+
+export function extractiveQuery(question: string) {
+  if (!extractiveDeadline(question)) return question;
+  const extra = /\bdevolucao\b/.test(wordsOnly(question)) ? "dias devoluções" : "dias";
+  return `${question}\n${extra}`;
+}
+
 export function trustedHistory(history: Message[]) {
   return history.filter(({ content }) => !unsafePassage(content)).slice(-6).map(({ role, content }) => ({ role, content }));
 }

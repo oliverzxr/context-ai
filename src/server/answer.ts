@@ -3,7 +3,7 @@ import type { Citation, Message, Outcome, Settings } from "@/lib/contracts";
 import { LIMITS } from "./config";
 import { keywords, type Evidence } from "./retrieval";
 import { demoRuntime, type Runtime } from "./provider";
-import { contingency, replyLocale, trustedHistory, unsafePassage } from "./conversation";
+import { citedDeadline, contingency, extractiveDeadline, replyLocale, trustedHistory, unsafePassage } from "./conversation";
 
 export type Answer = { content: string; citations: Citation[]; outcome: Outcome; handoff?: "automatic" | "requested" };
 type Emit = (text: string) => void;
@@ -34,12 +34,14 @@ export function finalizeAnswer(lines: string[], sources: Evidence[]): Answer | n
 
 export function extractiveAnswer(question: string, evidence: Evidence[]) {
   const words = keywords(question);
+  const deadline = extractiveDeadline(question);
   const candidates = evidence.flatMap((source, index) => {
-    const sentences = source.excerpt.split(/(?<=[.!?])\s+|\n+/).filter((line) => line.trim() && !line.startsWith("#"));
+    const sentences = source.excerpt.split(/(?<=[.!?])\s+|\n+/).filter((line) =>
+      line.trim() && !line.startsWith("#") && (!deadline || citedDeadline(line, deadline)));
     return sentences.map((line) => ({
       line: line.trim(),
       index,
-      hits: keywords(line).filter((word) => words.includes(word)).length,
+      hits: deadline ? 2 : keywords(line).filter((word) => words.includes(word)).length,
     }));
   }).filter((item) => item.hits > 0).sort((a, b) => b.hits - a.hits);
   const best = candidates[0];

@@ -1,9 +1,10 @@
 import { randomBytes } from "node:crypto";
+import type { WorkspaceAccount } from "@/lib/contracts";
 import type { Database, Query } from "./db";
 import { AppError } from "./errors";
 
-const readProfile = 'workspace_name AS "workspaceName", onboarding_hidden AS "onboardingHidden"';
-type Profile = { workspaceName: string; onboardingHidden: boolean };
+const readProfile = 'workspace_name AS "workspaceName", workspace_mark AS "workspaceMark", onboarding_hidden AS "onboardingHidden"';
+type Profile = Omit<WorkspaceAccount, "email">;
 
 export function privateWorkspace(db: Database, user: string) {
   return db.transaction(async (query) => {
@@ -26,8 +27,9 @@ export async function accountProfile(query: Query, workspace: string) {
 
 export async function updateAccountProfile(query: Query, workspace: string, update: Partial<Profile>) {
   const [profile] = await query<Profile>(`UPDATE contextai.workspaces
-    SET workspace_name = coalesce($2, workspace_name), onboarding_hidden = coalesce($3, onboarding_hidden)
-    WHERE id = $1 RETURNING ${readProfile}`, [workspace, update.workspaceName, update.onboardingHidden]);
+    SET workspace_name = coalesce($2, workspace_name), onboarding_hidden = coalesce($3, onboarding_hidden),
+      workspace_mark = coalesce($4, workspace_mark)
+    WHERE id = $1 RETURNING ${readProfile}`, [workspace, update.workspaceName, update.onboardingHidden, update.workspaceMark]);
   return profile;
 }
 

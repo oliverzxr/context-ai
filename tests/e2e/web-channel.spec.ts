@@ -40,9 +40,10 @@ test("embeds a cited chat on another origin and delivers an Inbox operator reply
     await site.getByRole("button", { name: "Open support chat" }).click();
     const chat = site.frameLocator("iframe[title='Support chat']");
     const message = chat.getByRole("textbox", { name: "Your message" });
-    await message.fill("How many days do I have to return my order?");
+    await message.fill("Qual é o prazo de devolução?");
     await chat.getByRole("button", { name: "Send", exact: true }).click();
     await expect(chat.getByText("Returns & exchanges.md", { exact: true })).toBeVisible();
+    await expect(chat.locator('article[data-role="agent"] > p').filter({ hasText: /30 dias/ })).toBeVisible();
     await chat.getByRole("button", { name: "Talk to a person" }).click();
     await expect(chat.getByText("Waiting for an operator.")).toBeVisible();
     await nav.getByRole("button", { name: /^Inbox/ }).click();
