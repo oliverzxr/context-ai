@@ -7,7 +7,7 @@ import type { ExtractedDocument } from "./knowledge";
 import { demoEmbeddingId } from "./provider";
 import { seedDemo } from "./seed";
 
-const conversationFields = 'id, title, visitor, status, preview, updated_at AS "updatedAt"';
+const conversationFields = 'id, title, visitor, status, preview, updated_at AS "updatedAt", archived_at AS "archivedAt"';
 const documentFields = 'd.id, d.name, d.format, d.size, d.example, d.created_at AS "createdAt"';
 
 const notFound = () => new AppError(404, "not_found", "This conversation or document was not found.");
@@ -160,12 +160,12 @@ export async function removeDocument(query: Query, workspace: string, id: string
 }
 
 async function lockThread(query: Query, workspace: string, id: string) {
-  const [row] = await query<{ status: Status; active: boolean }>(`
-    SELECT status, coalesce(lease_until > now(), false) AS active FROM contextai.conversations
+  const [row] = await query<{ status: Status; active: boolean; archived: boolean }>(`
+    SELECT status, coalesce(lease_until > now(), false) AS active, archived_at IS NOT NULL AS archived FROM contextai.conversations
     WHERE workspace = $1 AND id = $2 FOR UPDATE`, [workspace, id]);
   if (!row) throw notFound();
   if (row.active) throw busy();
-  return row.status;
+  return row;
 }
 
 async function verifyCapacity(query: Query, workspace: string, id: string, amount: number) {
@@ -179,7 +179,7 @@ async function verifyCapacity(query: Query, workspace: string, id: string, amoun
 
 export async function reserveTurn(db: Database, workspace: string, id: string, lease: string) {
   return db.transaction(async (query) => {
-    const status = await lockThread(query, workspace, id);
+    const { status } = await lockThread(query, workspace, id);
     if (status === "resolved") throw new AppError(409, "conversation_resolved", "Reopen this conversation before replying.");
     const count = await verifyCapacity(query, workspace, id, status === "open" ? 2 : 1);
     await query(`
@@ -216,8 +216,9 @@ export async function saveTurn(db: Database, workspace: string, id: string, leas
 
 export async function setStatus(db: Database, workspace: string, id: string, status: Status) {
   return db.transaction(async (query) => {
-    const prior = await lockThread(query, workspace, id);
+    const { status: prior, archived } = await lockThread(query, workspace, id);
     if (prior === status) return thread(query, workspace, id);
+    if (archived) throw new AppError(409, "conversation_archived", "Restore this conversation before changing its status.");
     if (!statusTransitions[prior].includes(status)) {
       throw new AppError(409, "invalid_transition", "This conversation cannot move directly to that state.");
     }
@@ -230,9 +231,21 @@ export async function setStatus(db: Database, workspace: string, id: string, sta
   });
 }
 
+export async function setArchived(db: Database, workspace: string, id: string, archived: boolean) {
+  return db.transaction(async (query) => {
+    const current = await lockThread(query, workspace, id);
+    if (current.archived === archived) return thread(query, workspace, id);
+    if (current.status !== "resolved") throw new AppError(409, "archive_requires_resolved", "Resolve the conversation before archiving.");
+    await query(`UPDATE contextai.conversations SET archived_at = CASE WHEN $3::boolean THEN now() ELSE NULL END
+      WHERE workspace = $1 AND id = $2`, [workspace, id, archived]);
+    await recordEvent(query, workspace, id, archived ? "archived" : "restored");
+    return thread(query, workspace, id);
+  });
+}
+
 export async function operatorReply(db: Database, workspace: string, id: string, content: string) {
   return db.transaction(async (query) => {
-    const status = await lockThread(query, workspace, id);
+    const { status } = await lockThread(query, workspace, id);
     if (status !== "waiting" && status !== "handling") {
       throw new AppError(409, "handoff_required", "Send this conversation to the human queue first.");
     }
@@ -246,7 +259,7 @@ export async function operatorReply(db: Database, workspace: string, id: string,
   });
 }
 
-export async function metrics(query: Query, workspace: string): Promise<Metrics> {
+export async function metrics(query: Query, workspace: string, timeZone = "UTC"): Promise<Metrics> {
   const [[counts], [answers], activity] = await Promise.all([
     query<Pick<Metrics, "total" | "waiting" | "handling" | "resolved">>(`
       SELECT count(*)::int AS total, count(*) FILTER (WHERE status = 'waiting')::int AS waiting,
@@ -259,11 +272,11 @@ export async function metrics(query: Query, workspace: string): Promise<Metrics>
       FROM contextai.messages WHERE workspace = $1`, [workspace]),
     query<Metrics["activity"][number]>(`
       SELECT to_char(days.day, 'YYYY-MM-DD') AS day, count(m.id)::int AS count
-      FROM generate_series(((now() AT TIME ZONE 'UTC')::date - 6)::timestamp,
-        (now() AT TIME ZONE 'UTC')::date::timestamp, interval '1 day') AS days(day)
-      LEFT JOIN contextai.messages m ON m.workspace = $1 AND m.created_at >= days.day AT TIME ZONE 'UTC'
-        AND m.created_at < (days.day + interval '1 day') AT TIME ZONE 'UTC'
-      GROUP BY days.day ORDER BY days.day`, [workspace]),
+      FROM generate_series(((now() AT TIME ZONE $2)::date - 6)::timestamp,
+        (now() AT TIME ZONE $2)::date::timestamp, interval '1 day') AS days(day)
+      LEFT JOIN contextai.messages m ON m.workspace = $1 AND m.created_at >= days.day AT TIME ZONE $2
+        AND m.created_at < (days.day + interval '1 day') AT TIME ZONE $2
+      GROUP BY days.day ORDER BY days.day`, [workspace, timeZone]),
   ]);
-  return { ...counts, ...answers, activity };
+  return { ...counts, ...answers, activity, timeZone };
 }

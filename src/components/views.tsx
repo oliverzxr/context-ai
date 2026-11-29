@@ -22,9 +22,9 @@ function documentSize(bytes: number) {
   return `${new Intl.NumberFormat("en", { maximumFractionDigits: 1 }).format(bytes / 1024)} KB`;
 }
 
-export function Library({ documents, upload, remove, busy, reindex, generative }: {
+export function Library({ documents, upload, remove, busy, reindex, generative, canImport, openAgent }: {
   documents: DocumentRecord[]; upload: (file: File) => Promise<boolean>; remove: (id: string) => void; busy: boolean;
-  reindex: () => void; generative: boolean;
+  reindex: () => void; generative: boolean; canImport: boolean; openAgent: () => void;
 }) {
   const { t, locale } = useLanguage();
   const input = useRef<HTMLInputElement>(null);
@@ -56,7 +56,7 @@ export function Library({ documents, upload, remove, busy, reindex, generative }
   }
 
   async function importFile(files: FileList) {
-    if (busy || indexing || !files.length) return;
+    if (busy || indexing || !files.length || !canImport) return;
     if (files.length > 1) {
       setDropError(t("Import one document at a time.", "Importe um documento por vez."));
       return;
@@ -85,7 +85,8 @@ export function Library({ documents, upload, remove, busy, reindex, generative }
             {generative && !!documents.length && <button className="button secondary" type="button" onClick={reindex} disabled={busy || !!indexing}>
               <RefreshCw size={16} aria-hidden="true" /> {t("Reindex passages", "Reindexar passagens")}
             </button>}
-            <button className="button primary" type="button" onClick={() => input.current?.click()} disabled={busy || !!indexing}><Upload size={16} aria-hidden="true" /> {t("Import document", "Importar documento")}</button>
+            {canImport ? <button className="button primary" type="button" onClick={() => input.current?.click()} disabled={busy || !!indexing}><Upload size={16} aria-hidden="true" /> {t("Import document", "Importar documento")}</button> :
+              <button className="button secondary" type="button" onClick={openAgent}>{t("Go to Agent settings", "Abrir configurações do agente")}</button>}
           </div>
         </div>
         <ul className="source-shelf">
@@ -136,7 +137,7 @@ export function Library({ documents, upload, remove, busy, reindex, generative }
         <h3>{documents.length ? t("No matching documents", "Nenhum documento encontrado") : t("No documents yet", "Nenhum documento ainda")}</h3>
         <p>{documents.length ? t("Try a different name or file format.", "Tente outro nome ou formato.") : t("Import a policy, product guide, or FAQ to give your agent evidence.", "Importe uma política, um guia ou um FAQ para ajudar o agente a responder.")}</p></div>}
     </section>
-    <aside className="import-bay" aria-labelledby="import-title">
+    {canImport && <aside className="import-bay" aria-labelledby="import-title">
       <h2 id="import-title">{t("Add a source", "Adicionar fonte")}</h2>
       <p>{t("Import reference material the agent can cite.", "Importe materiais de referência que o agente pode citar.")}</p>
       <div className="drop-zone" data-dragging={dragging} aria-busy={!!indexing}
@@ -168,7 +169,7 @@ export function Library({ documents, upload, remove, busy, reindex, generative }
       <p className="import-guidance"><BookOpen size={16} aria-hidden="true" /> {t("PDFs require selectable text and can have up to 25 pages.", "PDFs precisam ter texto selecionável e podem ter até 25 páginas.")}</p>
       {indexing && <p className="sr-only" role="status">{t(`Indexing ${indexing}`, `Indexando ${indexing}`)}</p>}
       {dropError && <p className="import-error" role="alert">{dropError}</p>}
-    </aside>
+    </aside>}
     <dialog className="dialog data-reader" ref={reader} aria-labelledby="reader-title" onClose={() => setPreview(undefined)}>
       <div className="view-heading"><div><h2 id="reader-title">{preview?.name ?? t("Indexed content", "Conteúdo indexado")}</h2>
         <p>{t("Passages stored for retrieval", "Passagens armazenadas para recuperação")}</p></div>
@@ -264,7 +265,7 @@ export function AgentSettings({ initial, mode, busy, save, connection, updateCon
   </div>;
 }
 
-function ActivityChart({ activity }: { activity: Metrics["activity"] }) {
+function ActivityChart({ activity, timeZone }: Pick<Metrics, "activity" | "timeZone">) {
   const { t, locale } = useLanguage();
   const [selectedDay, setSelectedDay] = useState("");
   const selected = activity.find(({ day }) => day === selectedDay) ?? activity.at(-1);
@@ -278,7 +279,7 @@ function ActivityChart({ activity }: { activity: Metrics["activity"] }) {
   const trace = [...coordinates, ...points.toReversed().map(({ x, y }) => `${x}% ${y + 1.15}%`)].join(", ");
   return <section className="activity" aria-labelledby="activity-heading">
     <div className="activity-heading">
-      <div><h3 id="activity-heading">{t("Message volume", "Volume de mensagens")}</h3><p>{t("Daily messages in UTC", "Mensagens por dia em UTC")}</p></div>
+      <div><h3 id="activity-heading">{t("Message volume", "Volume de mensagens")}</h3><p>{t("Messages per day", "Mensagens por dia")} · {timeZone}</p></div>
       <span className="period-label">{t("Last 7 days", "Últimos 7 dias")}</span>
     </div>
     <div className="activity-summary"><strong>{total}</strong><span>{t("messages", "mensagens")}</span>
@@ -344,7 +345,7 @@ export function Dashboard({ metrics, loading, retry }: { metrics: Metrics | null
         </section>
     </div>
     <div className="insight-grid"><div className="activity-main">
-      <ActivityChart activity={metrics.activity} />
+      <ActivityChart activity={metrics.activity} timeZone={metrics.timeZone} />
       <section className="grounding-summary" aria-label={t("Citation coverage", "Cobertura de citações")}>
         <span className="grounding-icon"><BookOpen size={18} aria-hidden="true" /></span>
         <div><h3>{t("Citation coverage", "Cobertura de citações")}</h3>

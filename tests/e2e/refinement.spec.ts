@@ -49,7 +49,7 @@ test("imports a dropped document and reports indexing before adding metadata", a
 });
 
 test("selects an exact daily metric using the keyboard", async ({ page }) => {
-  const metrics = page.waitForResponse((response) => response.url().endsWith("/api/metrics") && response.ok());
+  const metrics = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/metrics" && response.ok());
   await open(page, "Insights");
   const { activity }: Metrics = await (await metrics).json();
   const first = activity[0];

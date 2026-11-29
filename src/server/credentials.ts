@@ -81,6 +81,10 @@ export async function removeCredential(query: Query, workspace: string) {
   await query("DELETE FROM contextai.gemini_credentials WHERE workspace = $1", [workspace]);
 }
 
+export async function markConnectionChecked(query: Query, workspace: string, checkedAt: string) {
+  await query("UPDATE contextai.gemini_credentials SET checked_at = $2 WHERE workspace = $1", [workspace, checkedAt]);
+}
+
 export async function connection(query: Query, workspace: string, accountByok?: boolean): Promise<AiConnection> {
   const env = config();
   if (accountByok !== undefined) {

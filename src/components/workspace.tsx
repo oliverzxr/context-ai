@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight, BarChart3, BookOpen, ChevronDown, CircleHelp, FlaskConical, Layers2, MessageSquareMore, PanelLeftClose, PanelLeftOpen, Search, Settings2, Sparkles, Zap } from "lucide-react";
 import type { AiConnection, Conversation, DocumentRecord, Metrics, Settings, Status, Thread, Workspace, WorkspaceAccount } from "@/lib/contracts";
-import { api, loadWorkspace, streamMessage } from "@/lib/client";
+import { api, loadWorkspace, streamMessage, workspaceError } from "@/lib/client";
 import { Inbox } from "./inbox";
 import { Brand, Notice } from "./ui";
 import { useThemeEnvironment } from "./theme";
@@ -34,7 +34,7 @@ export function WorkspaceApp() {
 }
 
 function WorkspaceContent() {
-  const { t } = useLanguage();
+  const { t, locale } = useLanguage();
   const preferences = usePreferences();
   useThemeEnvironment();
   const [view, setView] = useState<View>("inbox");
@@ -65,13 +65,13 @@ function WorkspaceContent() {
     let active = true;
     loadWorkspace().then(
       (data) => { if (active) { setWorkspace(data); setBooting(false); } },
-      (failure: Error) => { if (active) { setError(failure.message); setBooting(false); } },
+      (failure: Error) => { if (active) { setError(workspaceError(failure, document.documentElement.lang)); setBooting(false); } },
     );
     return () => { active = false; };
   }, []);
 
   function describeError(failure: unknown) {
-    setError(failure instanceof Error ? failure.message : t("Something went wrong. Please try again.", "Algo deu errado. Tente novamente."));
+    setError(workspaceError(failure, locale));
   }
 
   async function retry() {
@@ -99,8 +99,8 @@ function WorkspaceContent() {
   }
 
   function recordThread(thread: Thread) {
-    const { id, title, visitor, status, preview, updatedAt } = thread;
-    const item: Conversation = { id, title, visitor, status, preview, updatedAt };
+    const { id, title, visitor, status, preview, updatedAt, archivedAt } = thread;
+    const item: Conversation = { id, title, visitor, status, preview, updatedAt, archivedAt };
     setWorkspace((current) => current && ({
       ...current, thread, conversations: [item, ...current.conversations.filter((conversation) => conversation.id !== id)]
         .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)),
@@ -110,7 +110,7 @@ function WorkspaceContent() {
   async function refreshMetrics() {
     setMetricsLoading(true);
     setError("");
-    try { setMetrics(await api<Metrics>("metrics")); }
+    try { setMetrics(await api<Metrics>(`metrics?timeZone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC")}`)); }
     catch (failure) { describeError(failure); }
     finally { setMetricsLoading(false); }
   }
@@ -158,6 +158,16 @@ function WorkspaceContent() {
         status === "handling" ? t("Conversation assigned to human support.", "Conversa assumida pelo atendimento humano.") :
         status === "resolved" ? t("Conversation marked resolved.", "Conversa marcada como resolvida.") :
           t("Conversation returned to the agent.", "Conversa devolvida ao agente."));
+    });
+  }
+
+  function archiveConversation(archived: boolean) {
+    const id = workspace?.thread?.id;
+    if (!id) return;
+    void run(async () => {
+      recordThread(await api<Thread>(`conversations/${id}/archive`, "PATCH", { archived }));
+      setNotice(archived ? t("Conversation moved to the archive.", "Conversa arquivada.") :
+        t("Conversation restored to the inbox.", "Conversa restaurada para a fila."));
     });
   }
 
@@ -209,7 +219,7 @@ function WorkspaceContent() {
   const mode = workspace?.mode;
   const demo = mode === "demo";
   const viewInfo = navigation[view];
-  const conversations = workspace?.conversations ?? [];
+  const conversations = workspace?.conversations.filter((item) => !item.archivedAt) ?? [];
   const waiting = conversations.filter((item) => item.status === "waiting").length;
   const resolved = conversations.filter((item) => item.status === "resolved").length;
   const workspaceName = workspace?.account?.workspaceName ?? (demo ? "Fieldwork Supply" : t("Support workspace", "Workspace de atendimento"));
@@ -303,8 +313,9 @@ function WorkspaceContent() {
               </div>
             </section>}
           {view === "inbox" && <Inbox conversations={workspace.conversations} thread={workspace.thread} settings={workspace.settings} demo={demo} search={search}
-            busy={busy} pending={pending} select={select} create={create} send={send} status={updateStatus} openLibrary={() => navigate("knowledge")} />}
-          {view === "knowledge" && <Library documents={workspace.documents} upload={upload} remove={remove} busy={busy} reindex={reindex} generative={!demo} />}
+            busy={busy} pending={pending} select={select} create={create} send={send} status={updateStatus} archive={archiveConversation} openLibrary={() => navigate("knowledge")} />}
+          {view === "knowledge" && <Library documents={workspace.documents} upload={upload} remove={remove} busy={busy} reindex={reindex}
+            generative={!demo} canImport={demo || workspace.ai.keyConfigured} openAgent={() => navigate("agent")} />}
           {view === "insights" && <Dashboard metrics={metrics} loading={metricsLoading} retry={() => void refreshMetrics()} />}
           {view === "agent" && <AgentSettings key={JSON.stringify(workspace.settings)} initial={workspace.settings} mode={workspace.mode}
             busy={busy} save={save} connection={workspace.ai} updateConnection={updateConnection} />}

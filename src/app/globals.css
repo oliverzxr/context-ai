@@ -681,7 +681,6 @@ svg { flex: none; }
 .context-drawer > div { flex-shrink: 0; }
 .context-drawer .evidence-head { order: -2; }
 .context-drawer .evidence-content { order: -1; }
-.messages, .conversation-items, .evidence-panel { scrollbar-width: thin; scrollbar-color: var(--control) transparent; overscroll-behavior: contain; }
 .status-tag.open, .filter-count.open { color: var(--accent); background: var(--accent-surface); border-color: var(--selection-line); }
 .status-tag.waiting, .filter-count.waiting { color: var(--waiting); background: var(--waiting-surface); border-color: color-mix(in srgb,var(--waiting) 32%,var(--waiting-surface)); }
 .status-tag.resolved, .filter-count.resolved { color: var(--success); background: var(--success-surface); border-color: color-mix(in srgb,var(--success) 32%,var(--success-surface)); }
@@ -840,3 +839,19 @@ svg { flex: none; }
   .entry-example { display: none; }
   .entry-story > p { margin-top: 12px; }
 }
+
+.archive-heading { padding-inline: 4px; color: var(--text); font-weight: 650; }
+.archive-toggle.selected { color: var(--accent); background: var(--accent-surface); border-color: var(--selection-line); }
+.import-bay { padding: 12px 15px; }
+.import-bay .drop-zone { grid-template-columns: auto minmax(0,1fr); justify-items: start; align-items: center; column-gap: 10px; row-gap: 1px;
+  margin-block: 9px 7px; padding: 8px 10px; text-align: left; }
+.drop-zone .import-symbol { grid-row: span 2; width: 33px; height: 33px; }
+.drop-zone .import-symbol svg { width: 18px; height: 18px; }
+.messages, .conversation-items, .evidence-panel, .playground-turns {
+  scrollbar-width: thin; scrollbar-color: var(--control) transparent; overscroll-behavior: contain;
+}
+.gemini-guide { width: min(620px, calc(100% - 24px)); max-height: 85dvh; }
+.gemini-guide ol { margin: 14px 0; padding-inline-start: 22px; display: grid; gap: 9px; font-size: 14px; color: var(--muted); }
+.gemini-guide li::marker { color: var(--accent); font-weight: 650; }
+.trial-suggestions { display: flex; flex-wrap: wrap; gap: 5px; }
+.trial-suggestions .button { min-height: 29px; white-space: normal; line-height: 1.35; justify-content: flex-start; text-align: left; }

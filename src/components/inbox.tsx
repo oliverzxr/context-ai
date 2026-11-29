@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import {
-  ArrowDownLeft, ArrowLeft, ArrowUpRight, CalendarClock, ChevronDown, ChevronLeft, ChevronRight, CircleCheck,
+  Archive, ArchiveRestore, ArrowDownLeft, ArrowLeft, ArrowUpRight, CalendarClock, ChevronDown, ChevronLeft, ChevronRight, CircleCheck,
   FileText, Headphones, Inbox as InboxIcon, MessageSquare, PanelRight, Plus, Send, Sparkles, UserRound, X,
 } from "lucide-react";
 import { statusTransitions, type Citation, type Conversation, type EventType, type Message, type Settings, type Status, type Thread } from "@/lib/contracts";
@@ -21,6 +21,8 @@ const eventLabels: Record<EventType, [string, string]> = {
   returned: ["Returned to the AI agent", "Devolvida ao agente de IA"],
   resolved: ["Conversation resolved", "Conversa resolvida"],
   reopened: ["Conversation reopened", "Conversa reaberta"],
+  archived: ["Conversation archived", "Conversa arquivada"],
+  restored: ["Conversation restored to the inbox", "Conversa restaurada para a fila"],
 };
 const drawerQuery = "(max-width: 1240px)";
 function watchDrawer(update: () => void) {
@@ -51,6 +53,7 @@ interface InboxProps {
   create: () => Promise<boolean>;
   send: (content: string, operator: boolean) => Promise<boolean>;
   status: (value: Status) => void;
+  archive: (archived: boolean) => void;
   openLibrary: () => void;
 }
 
@@ -58,15 +61,17 @@ function ConversationList({ conversations, thread, busy, search, select, create 
   const { t, locale } = useLanguage();
   const { sort } = usePreferences();
   const [filter, setFilter] = useState<Filter>("all");
+  const [archiveOnly, setArchiveOnly] = useState(false);
   const [pagination, setPagination] = useState({ query: "", index: 0 });
   const list = useRef<HTMLDivElement>(null);
   const query = searchable(search, locale);
   const matchingSearch = conversations.filter((item) =>
+    (archiveOnly ? !!item.archivedAt : !item.archivedAt || !!query) &&
     searchable(`${item.title} ${item.visitor} ${item.preview}`, locale).includes(query));
   const counts: Record<Filter, number> = { all: matchingSearch.length, open: 0, waiting: 0, resolved: 0 };
   matchingSearch.forEach(({ status }) => counts[status === "handling" ? "waiting" : status]++);
   const sorted = sort === "oldest" ? matchingSearch.toReversed() : matchingSearch;
-  const matches = sorted.filter((item) => filter === "all" || item.status === filter ||
+  const matches = sorted.filter((item) => archiveOnly || filter === "all" || item.status === filter ||
     (filter === "waiting" && item.status === "handling"));
   const lastPage = Math.max(0, Math.ceil(matches.length / pageSize) - 1);
   const page = pagination.query === query ? Math.min(pagination.index, lastPage) : 0;
@@ -78,14 +83,15 @@ function ConversationList({ conversations, thread, busy, search, select, create 
   }
   return <aside className="inbox-list" aria-label={t("Conversation list", "Lista de conversas")}>
     <div className="list-header">
+      {archiveOnly ? <strong className="archive-heading">{t("Archived", "Arquivadas")}</strong> :
       <div className="filters" role="group" aria-label={t("Filter conversations", "Filtrar conversas")}>
         {filters.map(([value, label, pt]) => <button key={value} type="button" className={filter === value ? "selected" : ""}
           aria-pressed={filter === value} onClick={() => { setFilter(value); goTo(0); }}>
           {t(label, pt)} {value !== "resolved" && <span className={`filter-count ${value}`}>{counts[value]}</span>}
         </button>)}
-      </div>
-      <button type="button" className="icon-button list-create" onClick={create} disabled={busy}
-        aria-label={t("New conversation", "Nova conversa")} title={t("New conversation", "Nova conversa")}><Plus size={19} aria-hidden="true" /></button>
+      </div>}
+      {!archiveOnly && <button type="button" className="icon-button list-create" onClick={create} disabled={busy}
+        aria-label={t("New conversation", "Nova conversa")} title={t("New conversation", "Nova conversa")}><Plus size={19} aria-hidden="true" /></button>}
     </div>
     <div className="conversation-items" ref={list}>
       {matches.slice(start, end).map((item) => <button key={item.id} type="button" onClick={() => select(item.id)}
@@ -96,19 +102,24 @@ function ConversationList({ conversations, thread, busy, search, select, create 
           <span className="item-meta"><strong>{item.visitor}</strong><time dateTime={item.updatedAt}>{shortDate(item.updatedAt, locale)}</time></span>
           <span className="item-title">{item.title}</span>
           {item.preview && item.preview !== item.title && <span className="item-preview">{item.preview}</span>}
-          <StatusTag value={item.status} />
+          {item.archivedAt ? <span className="status-tag"><Archive size={13} aria-hidden="true" />{t("Archived", "Arquivada")}</span> : <StatusTag value={item.status} />}
         </span>
       </button>)}
       {!matches.length && <div className="mini-empty">
         <InboxIcon size={23} aria-hidden="true" />
-        <strong>{query || filter !== "all" ? t("No matching conversations", "Nenhuma conversa encontrada") : t("Your inbox is empty", "Sua caixa de entrada está vazia")}</strong>
-        <p>{query || filter !== "all" ? t("Try another search or filter.", "Tente outra busca ou filtro.") : t("Start a conversation to test your agent.", "Inicie uma conversa para testar o agente.")}</p>
+        <strong>{query || filter !== "all" ? t("No matching conversations", "Nenhuma conversa encontrada") :
+          archiveOnly ? t("No archived conversations", "Nenhuma conversa arquivada") : t("Your inbox is empty", "Sua caixa de entrada está vazia")}</strong>
+        <p>{archiveOnly && !query ? t("Archived conversations appear here after you resolve and archive them.", "Conversas resolvidas aparecem aqui após o arquivamento.") :
+          query || filter !== "all" ? t("Try another search or filter.", "Tente outra busca ou filtro.") : t("Start a conversation to test your agent.", "Inicie uma conversa para testar o agente.")}</p>
       </div>}
     </div>
     <div className="list-footer"><span aria-live="polite">{matches.length === 1 ? t("1 conversation", "1 conversa") : matches.length
       ? t(`${start + 1}–${end} of ${matches.length} conversations`, `${start + 1}–${end} de ${matches.length} conversas`)
       : t("0 conversations", "0 conversas")}</span>
       <div className="list-pagination">
+        <button type="button" className={`icon-button archive-toggle ${archiveOnly ? "selected" : ""}`} aria-pressed={archiveOnly}
+          aria-label={t("Archived conversations", "Conversas arquivadas")} title={t("Archived conversations", "Conversas arquivadas")}
+          onClick={() => { setArchiveOnly(!archiveOnly); setFilter("all"); goTo(0); }}><Archive size={17} aria-hidden="true" /></button>
         <button type="button" className="icon-button" onClick={() => goTo(page - 1)} disabled={page === 0} aria-label={t("Previous page", "Página anterior")}><ChevronLeft size={17} aria-hidden="true" /></button>
         <button type="button" className="icon-button" onClick={() => goTo(page + 1)} disabled={page === lastPage} aria-label={t("Next page", "Próxima página")}><ChevronRight size={17} aria-hidden="true" /></button>
       </div>
@@ -183,9 +194,10 @@ function TranscriptMessage({ message, visitor, agent, active, pick, compact, han
   </article>;
 }
 
-function EvidencePanel({ thread, message, index, pick, update, openLibrary, busy, agentName, demo, back, jumpToReply, drawer }: {
+function EvidencePanel({ thread, message, index, pick, update, archive, openLibrary, busy, agentName, demo, back, jumpToReply, drawer }: {
   thread: Thread; message?: Message; index: number; pick: (value: SourceSelection) => void;
-  update: (value: Status) => void; openLibrary: () => void; busy: boolean; agentName: string; demo: boolean; back: () => void; jumpToReply: () => void; drawer: boolean;
+  update: (value: Status) => void; archive: (archived: boolean) => void; openLibrary: () => void;
+  busy: boolean; agentName: string; demo: boolean; back: () => void; jumpToReply: () => void; drawer: boolean;
 }) {
   const { t, locale } = useLanguage();
   const citations = message?.citations ?? [];
@@ -239,7 +251,10 @@ function EvidencePanel({ thread, message, index, pick, update, openLibrary, busy
         {thread.status === "open" && <button className="button secondary" type="button" onClick={() => update("waiting")} disabled={busy}><Headphones size={16} aria-hidden="true" /> {t("Send to human", "Encaminhar para humano")}</button>}
         {thread.status === "waiting" && <button className="button primary" type="button" onClick={() => update("handling")} disabled={busy}><Headphones size={16} aria-hidden="true" /> {t("Take conversation", "Assumir conversa")}</button>}
         {thread.status !== "resolved" && <button className="button secondary" type="button" onClick={() => update("resolved")} disabled={busy}><CircleCheck size={16} aria-hidden="true" /> {t("Mark resolved", "Marcar como resolvida")}</button>}
-        {thread.status !== "open" && <button className="button secondary" type="button" onClick={() => update("open")} disabled={busy}><ArrowDownLeft size={16} aria-hidden="true" /> {thread.status === "resolved" ? t("Reopen conversation", "Reabrir conversa") : t("Return to agent", "Devolver ao agente")}</button>}
+        {thread.status !== "open" && !thread.archivedAt && <button className="button secondary" type="button" onClick={() => update("open")} disabled={busy}><ArrowDownLeft size={16} aria-hidden="true" /> {thread.status === "resolved" ? t("Reopen conversation", "Reabrir conversa") : t("Return to agent", "Devolver ao agente")}</button>}
+        {thread.status === "resolved" && <button className="button secondary" type="button" onClick={() => archive(!thread.archivedAt)} disabled={busy}>
+          {thread.archivedAt ? <><ArchiveRestore size={16} aria-hidden="true" />{t("Restore conversation", "Restaurar conversa")}</> :
+            <><Archive size={16} aria-hidden="true" />{t("Archive conversation", "Arquivar conversa")}</>}</button>}
       </div>
       <button type="button" className="library-link" onClick={openLibrary}>{t("Open Data", "Abrir Dados")} <ArrowUpRight size={14} aria-hidden="true" /></button>
     </div>
@@ -268,6 +283,7 @@ function Composer({ thread, busy, send, status }: Pick<InboxProps, "busy" | "sen
     setDraft("");
     if (!await send(value, operator)) setDraft(value);
   }
+  if (thread.archivedAt) return <div className="resolved-note"><Archive size={18} aria-hidden="true" /> {t("Archived conversation. Restore to return it to the inbox.", "Conversa arquivada. Restaure para devolvê-la à fila.")}</div>;
   if (thread.status === "resolved") return <div className="resolved-note"><CircleCheck size={18} aria-hidden="true" /> {t("Conversation resolved. Reopen it to send a reply.", "Conversa resolvida. Reabra para enviar uma resposta.")}</div>;
   return <form className="composer" onSubmit={submit} aria-busy={busy}>
     {thread.status === "waiting" && <div className="human-queue-banner"><span>{t("Waiting for an operator", "Aguardando um atendente")}</span>
@@ -300,7 +316,7 @@ function Composer({ thread, busy, send, status }: Pick<InboxProps, "busy" | "sen
   </form>;
 }
 
-function ThreadView({ thread, settings, busy, pending, status, send, demo, openLibrary, back, contextOpen, setContextOpen, drawer }:
+function ThreadView({ thread, settings, busy, pending, status, archive, send, demo, openLibrary, back, contextOpen, setContextOpen, drawer }:
 InboxProps & { thread: Thread; back: () => void; contextOpen: boolean; setContextOpen: (value: boolean) => void; drawer: boolean }) {
   const { t, locale } = useLanguage();
   const [selection, setSelection] = useState<SourceSelection>();
@@ -367,9 +383,14 @@ InboxProps & { thread: Thread; back: () => void; contextOpen: boolean; setContex
           </button></h2><p>{thread.title}</p>
         </div>
         <details className="thread-status-menu" ref={statusMenu}>
-          <summary><StatusTag value={thread.status} /><ChevronDown size={14} aria-hidden="true" /></summary>
-          <div>{statusTransitions[thread.status].map((value) => <button type="button" key={value} disabled={busy}
-            onClick={() => { statusMenu.current?.removeAttribute("open"); status(value); }}>{t(statuses[value].label, statuses[value].pt)}</button>)}</div>
+          <summary>{thread.archivedAt ? <span className="status-tag"><Archive size={13} aria-hidden="true" />{t("Archived", "Arquivada")}</span> :
+            <StatusTag value={thread.status} />}<ChevronDown size={14} aria-hidden="true" /></summary>
+          <div>{!thread.archivedAt && statusTransitions[thread.status].map((value) => <button type="button" key={value} disabled={busy}
+            onClick={() => { statusMenu.current?.removeAttribute("open"); status(value); }}>{t(statuses[value].label, statuses[value].pt)}</button>)}
+            {thread.status === "resolved" && <button type="button" disabled={busy} onClick={() => {
+              statusMenu.current?.removeAttribute("open");
+              archive(!thread.archivedAt);
+            }}>{thread.archivedAt ? t("Restore conversation", "Restaurar conversa") : t("Archive conversation", "Arquivar conversa")}</button>}</div>
         </details>
         <button type="button" className="icon-button context-toggle" aria-expanded={contextOpen}
           aria-label={contextOpen ? t("Close customer panel", "Fechar painel do cliente") : t("Open customer panel", "Abrir painel do cliente")}
@@ -387,6 +408,7 @@ InboxProps & { thread: Thread; back: () => void; contextOpen: boolean; setContex
         {!thread.messages.length && !pending && <div className="thread-empty">
           <span className="empty-icon"><MessageSquare size={23} aria-hidden="true" /></span><h3>{t("Start a conversation", "Inicie uma conversa")}</h3>
           <p>{t("Ask about a policy or product covered by your knowledge base.", "Pergunte sobre uma política ou produto da base de conhecimento.")}</p>
+          {!demo && <button type="button" className="library-link" onClick={openLibrary}>{t("Open Data", "Abrir Dados")} <ArrowUpRight size={14} aria-hidden="true" /></button>}
           {demo && <div className="prompt-list">{prompts.map((prompt) => <button type="button" key={prompt}
             onClick={() => void send(prompt, false)} disabled={busy}>{prompt}<ArrowUpRight size={14} aria-hidden="true" /></button>)}</div>}
         </div>}
@@ -404,7 +426,7 @@ InboxProps & { thread: Thread; back: () => void; contextOpen: boolean; setContex
       <Composer thread={thread} busy={busy} send={send} status={status} />
     </section>
     {contextOpen && <EvidencePanel thread={thread} message={selectedMessage} index={active?.index ?? 0} pick={setSelection}
-      update={status} openLibrary={openLibrary} busy={busy} agentName={settings.name} demo={demo} drawer={drawer} back={returnToThread} jumpToReply={jumpToReply} />}
+      update={status} archive={archive} openLibrary={openLibrary} busy={busy} agentName={settings.name} demo={demo} drawer={drawer} back={returnToThread} jumpToReply={jumpToReply} />}
   </>;
 }
 
@@ -436,7 +458,7 @@ export function Inbox(props: InboxProps) {
   function openList() {
     setPanel("list");
     requestAnimationFrame(() => (inbox.current?.querySelector<HTMLElement>(".conversation-item[aria-current='true']") ??
-      inbox.current?.querySelector<HTMLElement>(".list-create"))?.focus());
+      inbox.current?.querySelector<HTMLElement>(".list-create, .archive-toggle"))?.focus());
   }
   return <div className="inbox-grid" data-panel={thread ? panel : "list"} data-context={contextOpen && !drawer ? "open" : "closed"} ref={inbox}>
     <ConversationList {...props} select={(id) => openThread(() => select(id))} create={() => openThread(create)} />

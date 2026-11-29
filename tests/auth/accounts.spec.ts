@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import { randomUUID } from "node:crypto";
+import AxeBuilder from "@axe-core/playwright";
 
 const password = "SampleFixturePassphrase2026";
 const login = (request: APIRequestContext, data: object) => request.post("/api/auth", { data });
@@ -71,4 +72,16 @@ test("keeps the recruiter demo separate and protects credential routes", async (
   expect((await page.request.put("/api/ai/credential", { data: {} })).status()).toBe(404);
   expect((await page.request.put("/api/private/ai/credential", { data: {} })).status()).toBe(401);
   expect((await page.request.post("/api/auth", { headers: { Origin: "https://another.example.com" }, data: { action: "logout" } })).status()).toBe(403);
+});
+
+test("keeps the entry form accessible in a narrow viewport", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  const scan = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  expect(scan.violations.map(({ id }) => id)).toEqual([]);
+  await page.getByLabel("Interface language").selectOption("pt-BR");
+  await expect(page.getByRole("heading", { name: "Entrar" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Experimentar demonstração" })).toBeVisible();
 });

@@ -102,7 +102,8 @@ async function workspaceResponse(db: Database, request: NextRequest, workspace: 
   const [conversations, settings, documents] = await Promise.all([
     store.conversations(db.query, workspace), store.settings(db.query, workspace), store.documents(db.query, workspace),
   ]);
-  const thread = conversations[0] ? await store.thread(db.query, workspace, conversations[0].id) : null;
+  const latest = conversations.find(({ archivedAt }) => !archivedAt);
+  const thread = latest ? await store.thread(db.query, workspace, latest.id) : null;
   const result: Workspace = { mode: accountByok === undefined ? config().AI_MODE : "byok", conversations, settings, documents, thread,
     ai: await credentials.connection(db.query, workspace, accountByok),
     account: email ? { email, ...await accountProfile(db.query, workspace) } : undefined };
@@ -262,7 +263,9 @@ async function dispatchWorkspace(request: NextRequest, path: string[], db: Datab
   if (route === "ai/test" && method === "POST") {
     await store.chargeMutation(db, workspace, "chat", privateAccount);
     await verifyGemini(await credentials.runtimeFor(db.query, workspace, accountByok), request.signal);
-    return json({ checkedAt: new Date().toISOString() });
+    const checkedAt = new Date().toISOString();
+    if (mode === "byok") await credentials.markConnectionChecked(db.query, workspace, checkedAt);
+    return json({ checkedAt });
   }
   if (route === "ai/credential" && mode === "byok") {
     if (method === "DELETE") {
@@ -293,7 +296,15 @@ async function dispatchWorkspace(request: NextRequest, path: string[], db: Datab
       latencyMs: Math.round(performance.now() - start) };
     return json(result);
   }
-  if (route === "metrics" && method === "GET") return json(await store.metrics(db.query, workspace));
+  if (route === "metrics" && method === "GET") {
+    const timeZone = request.nextUrl.searchParams.get("timeZone") ?? "UTC";
+    if (!/^[A-Za-z][A-Za-z0-9_+/\-]{0,59}$/.test(timeZone)) {
+      throw new AppError(400, "invalid_time_zone", "Choose an IANA time zone.");
+    }
+    try { new Intl.DateTimeFormat("en", { timeZone }); }
+    catch { throw new AppError(400, "invalid_time_zone", "Choose an IANA time zone."); }
+    return json(await store.metrics(db.query, workspace, timeZone));
+  }
   if (route === "conversations" && method === "GET") return json(await store.conversations(db.query, workspace));
   if (route === "conversations" && method === "POST") {
     await store.chargeMutation(db, workspace, "edit", privateAccount);
@@ -333,6 +344,11 @@ async function dispatchWorkspace(request: NextRequest, path: string[], db: Datab
       const { status } = await readJson(request, statusSchema);
       await store.chargeMutation(db, workspace, "edit", privateAccount);
       return json(await store.setStatus(db, workspace, id, status));
+    }
+    if (action === "archive" && method === "PATCH") {
+      const { archived } = await readJson(request, z.object({ archived: z.boolean() }).strict());
+      await store.chargeMutation(db, workspace, "edit", privateAccount);
+      return json(await store.setArchived(db, workspace, id, archived));
     }
   }
   throw new AppError(404, "not_found", "This endpoint does not exist.");

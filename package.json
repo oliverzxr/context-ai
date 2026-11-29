@@ -14,6 +14,7 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "test:auth": "playwright test --config playwright.auth.config.ts",
+    "test:auth:gemini": "node --env-file-if-exists=.env.local node_modules/@playwright/test/cli.js test --config playwright.auth.config.ts tests/auth/gemini.spec.ts",
     "test:gemini": "node --env-file-if-exists=.env.local scripts/smoke-gemini.mjs"
   },
   "dependencies": {

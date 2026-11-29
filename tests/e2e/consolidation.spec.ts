@@ -37,7 +37,8 @@ test("keeps playground responses and simulated handoffs out of support metrics",
   await expect(page.getByText("Demo mode", { exact: true })).toBeVisible();
   const before = await (await page.request.get("/api/metrics")).json();
   await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Playground" }).click();
-  await page.getByRole("textbox", { name: "Test question" }).fill("How many days do I have to return my order?");
+  await page.getByRole("button", { name: "How many days do I have to return my order?" }).click();
+  await expect(page.getByRole("textbox", { name: "Test question" })).toHaveValue("How many days do I have to return my order?");
   await page.getByRole("button", { name: "Run test" }).click();
   await page.getByRole("link", { name: "Returns & exchanges.md" }).click();
   const passage = page.locator("blockquote").filter({ hasText: "Returns & exchanges.md" });
@@ -47,6 +48,41 @@ test("keeps playground responses and simulated handoffs out of support metrics",
   expect(await unknown.json()).toMatchObject({ outcome: "insufficient", simulatedHandoff: true, citations: [] });
   expect(await (await page.request.get("/api/metrics")).json()).toEqual(before);
   expect((await page.request.put("/api/ai/credential", { data: {} })).status()).toBe(404);
+});
+
+test("archives resolved work, finds it in search and restores its complete history", async ({ page }) => {
+  await page.goto("/demo");
+  const query = page.getByRole("searchbox", { name: "Search conversations" });
+  await query.fill("Casey Lopez");
+  await page.getByRole("button", { name: /Casey Lopez/ }).click();
+  const metrics = await (await page.request.get("/api/metrics?timeZone=America%2FSao_Paulo")).json();
+  expect(metrics.timeZone).toBe("America/Sao_Paulo");
+  expect(metrics.activity).toHaveLength(7);
+  await page.getByRole("button", { name: "Open customer panel" }).click();
+  await page.getByRole("button", { name: "Archive conversation", exact: true }).click();
+  await expect(page.getByText("Archived conversation. Restore to return it to the inbox.")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Casey Lopez.*Archived/ })).toBeVisible();
+  await query.clear();
+  await expect(page.getByRole("button", { name: /Casey Lopez.*Archived/ })).toHaveCount(0);
+  const archives = page.getByRole("button", { name: "Archived conversations" });
+  await archives.click();
+  await expect(archives).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: /Casey Lopez.*Archived/ })).toBeVisible();
+  await page.getByRole("button", { name: "Close customer panel" }).click();
+  await page.locator(".thread-status-menu summary").click();
+  await page.getByRole("button", { name: "Restore conversation", exact: true }).click();
+  await expect(page.getByText("No archived conversations")).toBeVisible();
+  await archives.click();
+  await query.fill("Casey Lopez");
+  await expect(page.getByRole("button", { name: /Casey Lopez.*Resolved/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Source 1, Returns/ })).toBeVisible();
+  const after = await (await page.request.get("/api/metrics?timeZone=America%2FSao_Paulo")).json();
+  expect(after).toEqual(metrics);
+  await page.getByRole("button", { name: "Open customer panel" }).click();
+  await page.getByText("Activity history").click();
+  const history = page.locator(".conversation-events");
+  await expect(history.getByText("Conversation archived", { exact: true })).toBeVisible();
+  await expect(history.getByText("Conversation restored to the inbox", { exact: true })).toBeVisible();
 });
 
 test("opens the queue from the global search shortcut", async ({ page }) => {

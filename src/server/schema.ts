@@ -56,17 +56,39 @@ BEGIN
   END IF;
 END;
 $migration$;
+ALTER TABLE contextai.conversations ADD COLUMN IF NOT EXISTS archived_at timestamptz;
+DO $archive$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conrelid = 'contextai.conversations'::regclass AND conname = 'conversations_archive_check'
+  ) THEN
+    ALTER TABLE contextai.conversations ADD CONSTRAINT conversations_archive_check CHECK (archived_at IS NULL OR status = 'resolved');
+  END IF;
+END;
+$archive$;
 
 CREATE TABLE IF NOT EXISTS contextai.conversation_events (
   workspace text NOT NULL,
   conversation uuid NOT NULL,
   id uuid NOT NULL DEFAULT gen_random_uuid(),
   position bigint GENERATED ALWAYS AS IDENTITY,
-  type text NOT NULL CHECK (type IN ('created', 'handoff_automatic', 'handoff_manual', 'claimed', 'returned', 'resolved', 'reopened')),
+  type text NOT NULL CHECK (type IN ('created', 'handoff_automatic', 'handoff_manual', 'claimed', 'returned', 'resolved', 'reopened', 'archived', 'restored')),
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (workspace, id),
   FOREIGN KEY (workspace, conversation) REFERENCES contextai.conversations(workspace, id) ON DELETE CASCADE
 );
+DO $archive_events$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conrelid = 'contextai.conversation_events'::regclass
+      AND conname = 'conversation_events_type_check' AND pg_get_constraintdef(oid) NOT LIKE '%archived%'
+  ) THEN
+    ALTER TABLE contextai.conversation_events DROP CONSTRAINT conversation_events_type_check;
+    ALTER TABLE contextai.conversation_events ADD CONSTRAINT conversation_events_type_check
+      CHECK (type IN ('created', 'handoff_automatic', 'handoff_manual', 'claimed', 'returned', 'resolved', 'reopened', 'archived', 'restored'));
+  END IF;
+END;
+$archive_events$;
 
 CREATE TABLE IF NOT EXISTS contextai.messages (
   workspace text NOT NULL,

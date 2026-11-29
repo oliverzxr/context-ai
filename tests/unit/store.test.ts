@@ -92,6 +92,21 @@ describe("workspace persistence", () => {
       .toEqual(["rate_limited", "rate_limited"]);
   });
 
+  it("archives only resolved threads without changing their analytics", async () => {
+    const conversation = await store.createConversation(db, second);
+    await expect(store.setArchived(db, second, conversation.id, true)).rejects.toMatchObject({ code: "archive_requires_resolved" });
+    await store.setStatus(db, second, conversation.id, "resolved");
+    const before = await store.metrics(db.query, second, "America/Sao_Paulo");
+    const archived = await store.setArchived(db, second, conversation.id, true);
+    expect(archived.archivedAt).toBeTruthy();
+    expect(archived.events.map(({ type }) => type)).toEqual(["created", "resolved", "archived"]);
+    await expect(store.setStatus(db, second, conversation.id, "open")).rejects.toMatchObject({ code: "conversation_archived" });
+    expect(await store.metrics(db.query, second, "America/Sao_Paulo")).toEqual(before);
+    const restored = await store.setArchived(db, second, conversation.id, false);
+    expect(restored.archivedAt).toBeNull();
+    expect(restored.events.at(-1)?.type).toBe("restored");
+  });
+
   it("rejects an oversized passage batch before charging the first request", async () => {
     const bucket = randomUUID();
     await expect(store.charge(db.query, bucket, 4, 3600, 5)).rejects.toMatchObject({ code: "rate_limited" });

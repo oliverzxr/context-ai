@@ -26,7 +26,7 @@ export const statusTransitions: Record<Status, readonly Status[]> = {
   handling: ["open", "resolved"],
   resolved: ["open"],
 };
-export type EventType = "created" | "handoff_automatic" | "handoff_manual" | "claimed" | "returned" | "resolved" | "reopened";
+export type EventType = "created" | "handoff_automatic" | "handoff_manual" | "claimed" | "returned" | "resolved" | "reopened" | "archived" | "restored";
 export interface ConversationEvent {
   id: string;
   type: EventType;
@@ -58,6 +58,7 @@ export interface Conversation {
   preview: string;
   status: Status;
   updatedAt: string;
+  archivedAt: string | null;
 }
 
 export interface Thread extends Conversation {
@@ -89,6 +90,7 @@ export interface Settings {
 }
 
 export interface Metrics {
+  timeZone: string;
   total: number;
   waiting: number;
   handling: number;

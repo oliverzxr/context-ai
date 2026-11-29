@@ -1,13 +1,47 @@
-import { useState, type FormEvent } from "react";
-import { ArrowUpRight, BookOpen, Clock3, FlaskConical, KeyRound, ShieldCheck, Sparkles } from "lucide-react";
+import { useRef, useState, type FormEvent } from "react";
+import { ArrowUpRight, BookOpen, CircleHelp, Clock3, FlaskConical, KeyRound, ShieldCheck, Sparkles } from "lucide-react";
 import { geminiModels, type AiConnection, type Mode, type PlaygroundRun, type Settings } from "@/lib/contracts";
-import { api } from "@/lib/client";
+import { api, workspaceError } from "@/lib/client";
 import { useLanguage } from "./language";
 
 interface ConnectionProps {
   mode: Mode;
   connection: AiConnection;
   update: (value: AiConnection) => void;
+}
+
+function GeminiGuide() {
+  const { t } = useLanguage();
+  const guide = useRef<HTMLDialogElement>(null);
+  return <>
+    <button type="button" className="library-link" onClick={() => guide.current?.showModal()}>
+      <CircleHelp size={16} aria-hidden="true" />{t("Gemini setup guide", "Guia de configuração do Gemini")}
+    </button>
+    <dialog ref={guide} className="dialog gemini-guide" aria-labelledby="gemini-guide-title">
+      <div className="dialog-body">
+        <h2 id="gemini-guide-title">{t("Connect your Gemini project", "Conecte seu projeto Gemini")}</h2>
+        <ol>
+          <li>{t("Open Google AI Studio, select a project, and create an API key. Check that your project is eligible for the free tier.",
+            "Abra o Google AI Studio, selecione um projeto e crie uma chave de API. Confira se o projeto pode usar o plano gratuito.")}</li>
+          <li>{t("Paste the key in Agent settings, choose a generation model, and use Verify and save. The same key is used to generate replies and index documents.",
+            "Cole a chave nas configurações do agente, escolha o modelo de geração e selecione Verificar e salvar. A mesma chave gera respostas e indexa documentos.")}</li>
+          <li>{t("Model availability and limits vary by project. Check usage and billing in Google AI Studio. You are responsible for usage and any charges associated with your key.",
+            "A disponibilidade de modelos e as cotas variam por projeto. Confira o uso e o faturamento no Google AI Studio. Você é responsável pelo uso e por eventuais cobranças da sua chave.")}</li>
+          <li>{t("To replace a key, verify and save a new one, then revoke the old key in Google AI Studio. Removing the key here only removes it from ContextAI.",
+            "Para substituir uma chave, verifique e salve uma nova e revogue a antiga no Google AI Studio. Remover a chave aqui apenas a exclui do ContextAI.")}</li>
+        </ol>
+        <p>{t("The ContextAI local access token only unlocks a local instance. Google requires a separate Gemini API key.",
+          "O token de acesso local do ContextAI só desbloqueia uma instância local. O Google exige uma chave da API Gemini separada.")}</p>
+        <div className="ai-actions">
+          <a className="library-link" href="https://aistudio.google.com/api-keys" target="_blank" rel="noreferrer">Google AI Studio <ArrowUpRight size={15} aria-hidden="true" /></a>
+          <a className="library-link" href="https://ai.google.dev/gemini-api/docs/api-key" target="_blank" rel="noreferrer">{t("Official key guide", "Documentação de chaves")}</a>
+          <a className="library-link" href="https://ai.google.dev/gemini-api/docs/pricing" target="_blank" rel="noreferrer">{t("Pricing and free tier", "Preços e plano gratuito")}</a>
+        </div>
+        <div className="dialog-actions"><button className="button secondary" type="button" onClick={() => guide.current?.close()}>
+          {t("Close", "Fechar")}</button></div>
+      </div>
+    </dialog>
+  </>;
 }
 
 export function ConnectionPanel({ mode, connection, update }: ConnectionProps) {
@@ -25,7 +59,7 @@ export function ConnectionPanel({ mode, connection, update }: ConnectionProps) {
     setError("");
     setSuccess("");
     try { await action(); }
-    catch (failure) { setError(failure instanceof Error ? failure.message : t("Connection failed.", "Falha na conexão.")); }
+    catch (failure) { setError(workspaceError(failure, locale)); }
     finally { setPending(false); }
   }
   function unlock(event: FormEvent) {
@@ -51,6 +85,7 @@ export function ConnectionPanel({ mode, connection, update }: ConnectionProps) {
     </div>
     <div className="provider-note">
       {mode === "demo" ? <p>{t("Replies quote indexed passages. The demo works without a key.", "As respostas citam passagens indexadas. A demonstração funciona sem chave.")}</p> :
+        connection.disabled ? <p>{t("Gemini access is disabled for private workspaces on this instance.", "O Gemini está desabilitado para workspaces privados nesta instância.")}</p> :
         !connection.unlocked ? <form className="ai-form" onSubmit={unlock}>
           <p>{t("Enter the local access token configured on this machine.", "Digite o token de acesso local configurado nesta máquina.")}</p>
           <label>{t("Local access token", "Token de acesso local")}<input type="password" autoComplete="off" maxLength={256} value={access}
@@ -59,12 +94,13 @@ export function ConnectionPanel({ mode, connection, update }: ConnectionProps) {
         </form> : <>
           <dl className="connection-facts">
             <div><dt>{t("Connection", "Conexão")}</dt><dd>{connection.keyConfigured ? t("Credential configured", "Credencial configurada") : t("Needs a key", "Chave necessária")}</dd></div>
+            {connection.credentialHint && <div><dt>{t("Saved key", "Chave cadastrada")}</dt><dd><code>•••• {connection.credentialHint}</code></dd></div>}
             {connection.generationModel && <div><dt>{t("Generation", "Geração")}</dt><dd>{connection.generationModel}</dd></div>}
             <div><dt>Embeddings</dt><dd>{connection.embeddingModel}</dd></div>
             {connection.checkedAt && <div><dt>{t("Verified", "Verificada")}</dt><dd>{new Date(connection.checkedAt).toLocaleString(locale)}</dd></div>}
           </dl>
           {mode === "byok" && <form className="ai-form" onSubmit={save}>
-            <a className="library-link" href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">{t("Create a key in Google AI Studio", "Crie uma chave no Google AI Studio")} <ArrowUpRight size={14} aria-hidden="true" /></a>
+            <a className="library-link" href="https://aistudio.google.com/api-keys" target="_blank" rel="noreferrer">{t("Create a key in Google AI Studio", "Crie uma chave no Google AI Studio")} <ArrowUpRight size={14} aria-hidden="true" /></a>
             <label>{t("Gemini API key", "Chave da API Gemini")}
               <input type="password" autoComplete="off" value={key} onChange={(event) => setKey(event.target.value)}
                 required={!connection.keyConfigured} maxLength={256} />
@@ -91,6 +127,7 @@ export function ConnectionPanel({ mode, connection, update }: ConnectionProps) {
             })}>{t("Remove key", "Remover chave")}</button>}
           </div>}
         </>}
+      <div className="ai-actions"><GeminiGuide /></div>
       {pending && <p role="status">{t("Working…", "Processando…")}</p>}
       {error && <p className="import-error" role="alert">{error}</p>}
       {success && <p className="connection-success" role="status">{success}</p>}
@@ -103,6 +140,7 @@ export function Playground({ mode, settings, connection, openAgent }: {
 }) {
   const { t, locale } = useLanguage();
   const [prompt, setPrompt] = useState("");
+  const input = useRef<HTMLTextAreaElement>(null);
   const [instructions, setInstructions] = useState<string>();
   const [turns, setTurns] = useState<{ prompt: string; run: PlaygroundRun }[]>([]);
   const [pending, setPending] = useState(false);
@@ -126,7 +164,7 @@ export function Playground({ mode, settings, connection, openAgent }: {
       setTurns((current) => [...current, { prompt: value, run }]);
       setPrompt("");
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : t("Unable to run the test.", "Não foi possível executar o teste."));
+      setError(workspaceError(failure, locale));
     } finally { setPending(false); }
   }
 
@@ -161,8 +199,20 @@ export function Playground({ mode, settings, connection, openAgent }: {
       </div>
       <form className="ai-form playground-form" onSubmit={send}>
         {!ready && <p><button type="button" className="library-link" onClick={openAgent}>{t("Configure Gemini in Agent settings", "Configure o Gemini em Agente")}</button></p>}
+        {!turns.length && <div className="trial-suggestions" role="group" aria-label={t("Suggested questions", "Perguntas sugeridas")}>
+          {(demo ? [
+            t("How many days do I have to return my order?", "Quanto tempo tenho para devolver meu pedido?"),
+            t("What is the standard shipping time?", "Qual é o prazo da entrega padrão?"),
+          ] : [
+            t("What does the return policy cover?", "O que a política de devolução cobre?"),
+            t("How do I contact a human operator?", "Como posso falar com um atendente?"),
+          ]).map((question) => <button type="button" className="button secondary" key={question} disabled={pending} onClick={() => {
+            setPrompt(question);
+            input.current?.focus();
+          }}>{question}</button>)}
+        </div>}
         <label>{t("Test question", "Pergunta de teste")}
-          <textarea rows={2} maxLength={1500} value={prompt} onChange={(event) => setPrompt(event.target.value)} required />
+          <textarea ref={input} rows={2} maxLength={1500} value={prompt} onChange={(event) => setPrompt(event.target.value)} required />
         </label>
         {!demo && <details><summary>{t("Try different instructions", "Testar outras instruções")}</summary>
           <label>{t("Instructions for this test", "Instruções deste teste")}
