@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-import type { PlaygroundRun, Workspace } from "@/lib/contracts";
+import type { PlaygroundRun, StreamEvent, Workspace } from "@/lib/contracts";
 import { textPdf } from "../fixtures/text-pdf";
 
 async function register(request: APIRequestContext) {
@@ -112,3 +112,72 @@ test("uses a workspace-owned Gemini key for live indexing and an isolated cited 
   expect((await request.delete("/api/private/ai/credential")).status()).toBe(200);
   expect((await workspace()).ai.keyConfigured).toBe(false);
 });
+
+for (const domain of ["studio", "observatory"] as const) {
+  test(`answers evidence coverage with Gemini 3.5 in a fictional ${domain}`, async ({ request }) => {
+    test.skip(process.env.CONTEXT_TEST_LIVE_GEMINI !== "true", "Opt-in Google requests using a free project.");
+    test.setTimeout(150_000);
+    const key = process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim();
+    if (!key) throw new Error("Configure GOOGLE_GENERATIVE_AI_API_KEY in the ignored .env.local file.");
+    await register(request);
+    const credential = await request.put("/api/private/ai/credential", { data: { key, model: "gemini-3.5-flash-lite" } });
+    expect(credential.status()).toBe(200);
+    const policy = "Etapas de pagamento.pdf";
+    const catalog = "Catalogo.md";
+    const access = "Osprey observatory.txt";
+    const cases: { question: string; source?: string; fact?: RegExp; partial: boolean; gap?: RegExp; missing?: boolean }[] = domain === "studio" ? [
+      { question: "Como funciona o parcelamento dos serviços de preço fixo?", source: policy, fact: /35\s*%.*65\s*%/s, partial: false },
+      { question: "Quais são as formas de pagamento aceitas e como funciona o parcelamento dos serviços?", source: policy,
+        fact: /35\s*%.*65\s*%/s, partial: true, gap: /formas|meios|m[eé]todos/iu },
+    ] : [
+      { question: "If I arrive by bike, where can I leave it?", source: access, fact: /west gate/i, partial: false },
+      { question: "Where can I park a bicycle and what color badge do volunteers wear?", source: access,
+        fact: /west gate.*(?:copper|badge)|(?:copper|badge).*west gate/is, partial: false },
+      { question: "Is there overnight parking at the Osprey observatory?", partial: false, missing: true },
+    ];
+    const files = domain === "studio" ? [
+      { name: policy, mimeType: "application/pdf", buffer: textPdf("Em projetos de preco fixo: 35% na assinatura e 65% apos o aceite, antes da estreia.") },
+      { name: catalog, mimeType: "text/markdown", buffer: Buffer.from("# Estúdio fictício\n\nO pacote Nebulosa tem preço fixo de R$ 2.760.") },
+    ] : [{ name: access, mimeType: "text/plain", buffer: Buffer.from(
+      "The fictional Osprey observatory has bicycle racks by the west gate. Volunteer badges are copper-colored. No policies for cars are listed here.") }];
+    for (const file of files) {
+      expect((await request.post("/api/private/documents", { multipart: { file } })).status()).toBe(201);
+    }
+    const workspace = await (await request.get("/api/private/workspace")).json() as Workspace;
+    const settings = { ...workspace.settings, profile: { ...workspace.settings.profile, fallback: "automatic" }, autoHandoff: true,
+      instructions: "Se faltar informação, encaminhe ao atendimento. Use somente fatos documentados e seja direto." };
+    expect((await request.put("/api/private/settings", { data: settings })).ok()).toBe(true);
+    for (const { question, source, fact, partial, gap, missing } of cases) {
+      const run = await request.post("/api/private/playground", { data: { content: question } });
+      expect(run.status()).toBe(200);
+      const result = await run.json() as PlaygroundRun;
+      expect.soft(result.generationModel, question).toBe("gemini-3.5-flash-lite");
+      expect.soft(result.outcome, question).toBe(partial || missing ? "insufficient" : "grounded");
+      expect.soft(result.simulatedHandoff, question).toBe(!!(partial || missing));
+      if (source && fact) {
+        expect.soft(result.evidence.some(({ name }) => name === source), question).toBe(true);
+        expect.soft(result.content, question).toMatch(fact);
+        expect.soft(result.citations.some(({ name }) => name === source), question).toBe(true);
+      } else expect.soft(result.citations, question).toEqual([]);
+      if (gap) expect.soft(result.content, question).toMatch(gap);
+      if (domain === "studio") expect.soft(result.content, question).not.toMatch(/cart[aã]o|boleto|sem juros/iu);
+    }
+    if (domain === "studio") {
+      const created = await request.post("/api/private/conversations");
+      expect(created.status()).toBe(201);
+      const { id } = await created.json();
+      const reply = await request.post(`/api/private/conversations/${id}/reply`, {
+        data: { content: "Quanto custa o pacote Nebulosa e vocês aceitam PIX?" },
+      });
+      expect(reply.status()).toBe(200);
+      const events = (await reply.text()).trim().split("\n").map((line) => JSON.parse(line) as StreamEvent);
+      const final = events.find((event) => event.type === "done");
+      expect(final?.thread.status).toBe("waiting");
+      const persisted = await (await request.get(`/api/private/conversations/${id}`)).json() as NonNullable<Workspace["thread"]>;
+      expect.soft(persisted.messages.at(-1)?.content).toMatch(/2[.,]?760/);
+      expect.soft(persisted.messages.at(-1)?.content).toMatch(/PIX/i);
+      expect.soft(persisted.messages.at(-1)?.citations).toEqual([expect.objectContaining({ name: catalog })]);
+      expect.soft(persisted.events.some(({ type }) => type === "handoff_automatic")).toBe(true);
+    }
+  });
+}

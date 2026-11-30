@@ -87,13 +87,14 @@ export function conversationalReply(question: string, settings: Settings, histor
 export function contingency(settings: Settings, locale: ReplyLocale, reason?: string) {
   const pt = locale === "pt-BR";
   const mode = fallbackMode(settings);
-  const lead = reason ?? (settings.profile?.fallbackMessage || (pt ?
-    "Não encontrei essa informação nos materiais disponíveis." : "I couldn’t find that information in the available materials."));
+  const custom = settings.profile?.fallbackMessage;
+  const lead = [reason, custom].filter(Boolean).join(" ") || (pt ?
+    "Não encontrei essa informação nos materiais disponíveis." : "I couldn’t find that information in the available materials.");
   if (mode === "automatic") return { content: `${lead} ${pt ? "Encaminhei sua conversa para um atendente." : "I’m sending this conversation to a human operator."}`,
     citations: [], outcome: "insufficient" as const, handoff: "automatic" as const };
   if (mode === "offer") return { content: `${lead} ${pt ? "Você quer falar com um atendente?" : "Would you like to talk to a human operator?"}`,
     citations: [], outcome: "offered" as const };
-  return { content: settings.profile?.fallbackMessage ? lead : `${lead} ${pt ?
+  return { content: custom ? lead : `${lead} ${pt ?
     "Você pode fazer outra pergunta ou pedir um atendente." : "You can ask a different question or request a human operator."}`,
   citations: [], outcome: "insufficient" as const };
 }

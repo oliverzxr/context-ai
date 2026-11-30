@@ -64,6 +64,8 @@ With accounts enabled, `POST /api/auth` accepts the actions below. A delivery re
 
 A stream can end after a commit if the connection drops while transmitting `done`. Refetch the thread before retrying. Only one active turn per conversation can hold a write lease. Generative responses, indexing and credential operations share a separate workspace lease.
 
+Gemini replies are emitted after checking their structured output. Each supported part needs a numbered passage and a quote present in that passage. The server assigns citation markers and preserves verified parts when applying the configured fallback. A partially covered reply can therefore include citations with an `insufficient` or `offered` outcome. Invalid provider output produces `provider_invalid_answer` rather than starting a handoff.
+
 ## Error responses
 
 Before streaming starts, errors use the HTTP status and shape below. A rate-limit response includes a `Retry-After` header in seconds.

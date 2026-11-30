@@ -27,6 +27,7 @@ const errorsPt: Record<string, string> = {
   provider_model_unavailable: "Este modelo do Gemini está indisponível no projeto.",
   provider_rate_limited: "A cota do Gemini foi atingida. Aguarde e tente novamente.",
   provider_timeout: "O Gemini demorou demais para responder. Tente novamente.",
+  provider_invalid_answer: "O Gemini retornou uma resposta inválida. Tente novamente.",
   provider_unavailable: "O Gemini está temporariamente indisponível.",
   rate_limited: "Você atingiu o limite de uso. Aguarde e tente novamente.",
   reindex_required: "Reindexe os documentos em Dados para usar o modelo de embeddings atual.",

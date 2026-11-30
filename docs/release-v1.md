@@ -36,6 +36,14 @@ O repositório público já aponta para o site de demonstração e ainda não te
 | PostgreSQL nativo | Migrações no PostgreSQL de homologação com TLS cliente–pooler e pgvector. A inspeção encontrou 13 tabelas com RLS. Em transações revertidas, workspaces fictícios demonstraram escopo do papel restrito e bloqueio de leitura e alteração cruzada. A migração atual permite sessões sem conversa até a primeira mensagem e preserva os registros existentes. |
 | Build e avaliação | Lint, typecheck, build de produção e build de homologação passaram. A avaliação Python passou nos 13 casos sintéticos e os indicadores operacionais permaneceram iguais. |
 
+### Regressão de cobertura no Gemini 3.5 Flash-Lite
+
+A reprodução com documentos fictícios recuperou o PDF nas duas perguntas sobre etapas de pagamento, mas a versão anterior deixou ambas sem citação. Nas perguntas compostas que mencionavam meios de pagamento, `paymentCoverage` assumia o controle antes da geração. O ramo procurava menções literais a parcelas e descartava assuntos independentes, como o preço do catálogo. Na pergunta simples, o contrato de texto livre com `INSUFFICIENT` e a exigência de marcadores no fim de linhas podiam levar à mesma contingência. Uma chamada isolada ao prompt antigo com uma única passagem retornou a resposta correta, então o comportamento da geração nesse caminho não era determinístico. A classificação roteou as perguntas como consultas à base, e a persistência aplicou a decisão recebida.
+
+O Gemini agora retorna partes documentadas com referências e partes sem cobertura em campos separados. O servidor verifica que as referências e os trechos existem, confere os valores numéricos citados e atribui os marcadores antes de aplicar a contingência. A resposta e as citações sobrevivem ao encaminhamento. A verificação de proveniência reduz o risco de citações fabricadas e tem cobertura limitada sobre inferências semânticas. A demonstração extrativa e as avaliações generativas têm casos separados.
+
+Nesta rodada passaram 33 testes Vitest, 25 testes Playwright da demonstração na repetição serial, cinco testes de conta com Auth simulado e três testes com o Gemini real. Os dois novos cenários com Gemini 3.5 Flash-Lite cobrem questões simples, paráfrases, perguntas compostas com cobertura total ou parcial e uma lacuna completa. Um deles confirma que preço e citação persistem junto ao evento de encaminhamento no Inbox. O executor Python passou nos 13 casos sintéticos com indicadores operacionais inalterados.
+
 ### Homologação manual restante
 
 1. Na porta 3220, use uma conta de homologação com políticas fictícias. Pergunte pelas formas de pagamento quando a base documenta apenas o parcelamento. Confira que o Playground cita os termos disponíveis e informa a lacuna sobre os meios de pagamento.

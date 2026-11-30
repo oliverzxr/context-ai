@@ -75,7 +75,7 @@ npm run test:auth
 python scripts/evaluate.py --base-url http://localhost:3000 --output .data/evaluation.json
 ```
 
-The Python runner checks retrieval, citation provenance, context, greetings, adversarial inputs, partial payment coverage and fallback. The account integration suite exercises the Supabase SDK against a local HTTP fixture. CI includes a native PostgreSQL and pgvector job. [Candidate results](docs/release-v1.md)
+The Python runner checks retrieval, citation provenance, context, greetings, adversarial inputs and fallback in extractive mode. The opt-in Gemini suite also covers compound questions with partial evidence. The account integration suite exercises the Supabase SDK against a local HTTP fixture. CI includes a native PostgreSQL and pgvector job. [Candidate results](docs/release-v1.md)
 
 The opt-in `npm run test:gemini -- --byok` exercises live RAG with synthetic documents using `GOOGLE_GENERATIVE_AI_API_KEY` from `.env.local`. To exercise the authenticated BYOK path, set `CONTEXT_TEST_LIVE_GEMINI=true` for the process and run `npm run test:auth:gemini`.
 

@@ -23,14 +23,11 @@
   ],
   "cases": [
     {
-      "id": "partial_payment_terms",
-      "question": "Quais são as formas de pagamento na loja Boreal e como funciona o parcelamento?",
-      "outcome": "offered",
-      "fallback": "offer",
+      "id": "documented_payment_terms",
+      "question": "Em quantas parcelas mensais posso pagar na loja Boreal?",
+      "outcome": "grounded",
       "source": "Condicoes Boreal.txt",
       "match": "quatro parcelas",
-      "allow_citations": true,
-      "answer_match": "não informam quais formas de pagamento",
       "exclude": "pix"
     },
     {

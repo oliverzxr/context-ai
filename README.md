@@ -84,7 +84,7 @@ npm run test:auth
 python scripts/evaluate.py --base-url http://localhost:3000 --output .data/evaluation.json
 ```
 
-O executor Python usa um corpus fictício para avaliar recuperação, citações, continuidade, cumprimentos, manipulação, contingência e cobertura parcial de pagamentos. A suíte de contas executa o SDK Supabase contra um serviço simulado local. O CI inclui testes de armazenamento com PostgreSQL e pgvector nativos. [Resultados da candidata](docs/release-v1.md)
+O executor Python usa um corpus fictício para avaliar recuperação, citações, continuidade, cumprimentos, manipulação e contingência no modo extrativo. A suíte opcional do Gemini testa também perguntas compostas com cobertura parcial. A suíte de contas executa o SDK Supabase contra um serviço simulado local. O CI inclui testes de armazenamento com PostgreSQL e pgvector nativos. [Resultados da candidata](docs/release-v1.md)
 
 Os testes opt-in com Gemini usam a chave de um projeto gratuito em `.env.local`. Rode `npm run test:gemini -- --byok` para o fluxo de RAG e encaminhamento. Para testar BYOK na rota privada, defina `CONTEXT_TEST_LIVE_GEMINI=true` no processo e rode `npm run test:auth:gemini`. Use apenas documentos fictícios.
 
