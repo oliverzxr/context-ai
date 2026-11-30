@@ -1,7 +1,10 @@
-import { LIMITS, config } from "./config";
+import { LIMITS } from "./config";
+import { measure } from "./timing";
 import type { Citation } from "@/lib/contracts";
 import type { Query } from "./db";
 import { safePassage } from "./knowledge";
+import { AppError } from "./errors";
+import { demoEmbeddingId, demoRuntime, vectorSpace, type Runtime } from "./provider";
 
 const stop = new Set("the a an to of by and or in for is are be was were with on my our your this that it as if when what why where who how can could do does did have has from which i me you we us about support policy help please would after before any tell need know".split(" "));
 const concepts: Record<string, string> = {
@@ -20,7 +23,7 @@ export function keywords(text: string): string[] {
     }))];
 }
 
-export const demoModel = "demo-keywords-v1";
+export const demoModel = demoEmbeddingId;
 
 export function demoEmbedding(text: string): number[] {
   const vector = Array<number>(LIMITS.dimensions).fill(0);
@@ -32,23 +35,18 @@ export function demoEmbedding(text: string): number[] {
   return vector.some((value) => value !== 0) ? vector : [1, ...vector.slice(1)];
 }
 
-export function embeddingModel(): string {
-  const env = config();
-  return env.AI_MODE === "demo" ? demoModel : `google:${env.GEMINI_EMBEDDING_MODEL}:retrieval-v1`;
-}
-
-export async function embeddings(values: string[], kind: "document" | "query", signal?: AbortSignal) {
-  const env = config();
-  if (env.AI_MODE === "demo") return values.map(demoEmbedding);
-  const [{ embed, embedMany }, { google }] = await Promise.all([import("ai"), import("@ai-sdk/google")]);
-  const isV2 = env.GEMINI_EMBEDDING_MODEL.startsWith("gemini-embedding-2");
+export async function embeddings(values: string[], kind: "document" | "query", signal?: AbortSignal, runtime: Runtime = demoRuntime) {
+  if (runtime.kind === "demo") return values.map(demoEmbedding);
+  const { embed, embedMany } = await import("ai");
+  const isV2 = runtime.provider.embeddingModel.startsWith("gemini-embedding-2");
   const inputs = isV2 ? values.map((text) => kind === "query"
     ? `task: question answering | query: ${text}`
     : `title: none | text: ${text}`) : values;
+  const deadline = AbortSignal.timeout(15_000);
   const options = {
-    model: google.embedding(env.GEMINI_EMBEDDING_MODEL),
+    model: runtime.provider.vector,
     maxRetries: 0,
-    abortSignal: signal ? AbortSignal.any([signal, AbortSignal.timeout(12_000)]) : AbortSignal.timeout(12_000),
+    abortSignal: signal ? AbortSignal.any([signal, deadline]) : deadline,
     providerOptions: {
       google: {
         outputDimensionality: LIMITS.dimensions,
@@ -56,8 +54,8 @@ export async function embeddings(values: string[], kind: "document" | "query", s
       },
     },
   };
-  const result = inputs.length === 1 ? [(await embed({ ...options, value: inputs[0] })).embedding] :
-    (await embedMany({ ...options, values: inputs })).embeddings;
+  const result = await measure("embedding", async () => inputs.length === 1 ? [(await embed({ ...options, value: inputs[0] })).embedding] :
+    (await embedMany({ ...options, values: inputs })).embeddings);
   if (result.length !== values.length || result.some((row) =>
     row.length !== LIMITS.dimensions || row.some((value) => !Number.isFinite(value)))) {
     throw new Error("Unexpected embedding dimensions.");
@@ -69,22 +67,24 @@ export interface Evidence extends Citation {
   score: number;
 }
 
-export async function retrieve(query: Query, workspace: string, question: string, signal?: AbortSignal) {
-  const mode = config().AI_MODE;
-  const model = embeddingModel();
-  const [exists] = await query<{ exists: boolean }>(
-    "SELECT EXISTS(SELECT 1 FROM contextai.chunks WHERE workspace = $1 AND embedding_model = $2)", [workspace, model]);
-  if (!exists.exists) return [];
-  const [vector] = await embeddings([question], "query", signal);
+export async function retrieve(query: Query, workspace: string, question: string, signal?: AbortSignal, runtime: Runtime = demoRuntime, examplesOnly = false) {
+  const model = vectorSpace(runtime);
+  const [{ indexed, incompatible }] = await query<{ indexed: number; incompatible: number }>(`
+    SELECT count(*)::int AS indexed, count(*) FILTER (WHERE embedding_model <> $2)::int AS incompatible
+    FROM contextai.chunks c JOIN contextai.documents d ON d.workspace = c.workspace AND d.id = c.document
+    WHERE c.workspace = $1 AND (NOT $3::boolean OR d.example)`, [workspace, model, examplesOnly]);
+  if (incompatible) throw new AppError(409, "reindex_required", "Reindex your documents in Data before querying with a different embedding model.");
+  if (!indexed) return [];
+  const [vector] = await embeddings([question], "query", signal, runtime);
   const rows = await query<Evidence>(`
-    SELECT c.id, d.name, c.page, c.content AS excerpt,
+    SELECT c.id, d.id AS "documentId", d.name, c.page, c.content AS excerpt,
       (1 - (c.embedding OPERATOR(extensions.<=>) $2::extensions.vector)) AS score
     FROM contextai.chunks c JOIN contextai.documents d
       ON d.workspace = c.workspace AND d.id = c.document
-    WHERE c.workspace = $1 AND c.embedding_model = $3
+    WHERE c.workspace = $1 AND c.embedding_model = $3 AND (NOT $4::boolean OR d.example)
     ORDER BY c.embedding OPERATOR(extensions.<=>) $2::extensions.vector, c.id
-    LIMIT 6`, [workspace, JSON.stringify(vector), model]);
+    LIMIT 6`, [workspace, JSON.stringify(vector), model, examplesOnly]);
   const words = keywords(question);
-  return rows.filter((row) => safePassage(row.excerpt) && row.score >= (mode === "demo" ? 0.12 : 0.52) &&
-    (mode !== "demo" || keywords(row.excerpt).some((word) => words.includes(word)))).slice(0, 4);
+  return rows.filter((row) => safePassage(row.excerpt) && row.score >= (runtime.kind === "demo" ? 0.12 : 0.52) &&
+    (runtime.kind !== "demo" || keywords(row.excerpt).some((word) => words.includes(word)))).slice(0, 4);
 }

@@ -40,12 +40,21 @@ describe("evidence processing", () => {
   it("accepts only assigned citation numbers and renumbers the final answer", () => {
     expect(usableLine("Uncited claim", 2)).toBeNull();
     expect(usableLine("A claim [3]", 2)).toBeNull();
+    expect(usableLine("A claim [3].", 2)).toBeNull();
     expect(usableLine("[1]", 2)).toBeNull();
     expect(usableLine("INSUFFICIENT [1]", 2)).toBeNull();
     expect(finalizeAnswer(["Returns take 30 days. [2]"], evidence)).toEqual({
       content: "Returns take 30 days. [1]",
       outcome: "grounded",
       citations: [{ id: "b", name: "Returns.pdf", page: 3, excerpt: evidence[1].excerpt }],
+    });
+  });
+
+  it("preserves a grounded reply when the provider punctuates after the citation", () => {
+    expect(finalizeAnswer(["Returns take 30 days [2]."], evidence)).toMatchObject({
+      content: "Returns take 30 days [1].",
+      outcome: "grounded",
+      citations: [{ id: "b" }],
     });
   });
 

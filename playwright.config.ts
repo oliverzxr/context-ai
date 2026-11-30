@@ -14,6 +14,7 @@ export default defineConfig({
     url,
     timeout: 60_000,
     reuseExistingServer: false,
-    env: { DATA_DIRECTORY: "memory://", AI_MODE: "demo", DATABASE_URL: "", POSTGRES_URL: "", PUBLIC_DEMO: "false" },
+    env: { DATA_DIRECTORY: "memory://", AI_MODE: "demo", DATABASE_URL: "", POSTGRES_URL: "", PUBLIC_DEMO: "false",
+      CONTEXTAI_AUTH_ENABLED: "false" },
   },
 });
