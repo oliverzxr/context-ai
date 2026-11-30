@@ -88,14 +88,71 @@ test("archives resolved work, finds it in search and restores its complete histo
 test("opens the queue from the global search shortcut", async ({ page }) => {
   await page.goto("/demo");
   const nav = page.getByRole("navigation", { name: "Workspace" });
-  await nav.getByRole("button", { name: "Insights", exact: true }).click();
-  await page.keyboard.press("Control+k");
+  const insights = nav.getByRole("button", { name: "Insights", exact: true });
+  await expect(insights).toBeEnabled();
+  await insights.evaluate((button) => {
+    (button as HTMLButtonElement).click();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, cancelable: true }));
+  });
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
   const search = page.getByRole("searchbox", { name: "Search conversations" });
   await expect(search).toBeFocused();
   await search.fill("Avery Morgan");
   await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
   await expect(page.locator(".conversation-item")).toHaveCount(1);
   await expect(page.locator(".conversation-item").first()).toContainText("Avery Morgan");
+});
+
+test("refreshes a new visitor on entry to the Inbox and after returning to the tab", async ({ page, baseURL }) => {
+  await page.goto("/demo?view=integrations");
+  const nav = page.getByRole("navigation", { name: "Workspace" });
+  await expect(page.getByRole("heading", { name: "Integrations", exact: true })).toBeVisible();
+  await expect(page.getByLabel("Enable web channel")).toBeEnabled();
+  const channel = await page.request.put("/api/integrations/web", { data: { enabled: true, origins: [baseURL], accent: "blue" } });
+  expect(channel.ok()).toBe(true);
+  const endpoint = `/api/web/${(await channel.json()).id}`;
+  async function startVisitor(content: string) {
+    const session = await page.request.post(endpoint + "/session", { data: { origin: baseURL } });
+    expect(session.status()).toBe(201);
+    const { token } = await session.json();
+    const reply = await page.request.post(endpoint + "/message", {
+      headers: { Authorization: `Bearer ${token}`, "X-ContextAI-Parent": baseURL! }, data: { content },
+    });
+    expect(reply.ok()).toBe(true);
+  }
+
+  const { conversations } = await (await page.request.get("/api/workspace")).json();
+  const active = conversations.filter(({ archivedAt }: { archivedAt: string | null }) => !archivedAt).length;
+  const waiting = conversations.filter(({ status }: { status: string }) => status === "waiting").length;
+  await startVisitor("First fictional visitor");
+  const inbox = nav.getByRole("button", { name: /^Inbox/ });
+  await page.evaluate(() => {
+    // Disable the periodic timer without freezing rendering. A wake-up must work before the next tick.
+    const schedule = window.setInterval.bind(window);
+    Object.defineProperty(window, "setInterval", {
+      configurable: true,
+      value: (callback: TimerHandler, ms?: number, ...args: unknown[]) => schedule(callback, ms === 4000 || ms === 2500 ? 60_000 : ms, ...args),
+    });
+  });
+  await inbox.click();
+  const list = page.getByRole("complementary", { name: "Conversation list" });
+  await expect(list.getByRole("button", { name: /First fictional visitor/ })).toBeVisible({ timeout: 2500 });
+  await expect(inbox.locator(".nav-count")).toHaveText(String(active + 1));
+
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, value: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await startVisitor("Talk to a human");
+  await expect(list.getByRole("button", { name: /Talk to a human/ })).toHaveCount(0);
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, value: false });
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("focus"));
+  });
+  await expect(list.getByRole("button", { name: /Talk to a human/ })).toBeVisible({ timeout: 2500 });
+  await expect(inbox.locator(".nav-count")).toHaveText(String(active + 2));
+  await expect(page.locator(".sidebar-queue")).toContainText(`${waiting + 2} awaiting human`);
 });
 
 test("persists the inbox preferences and previews indexed PDF passages", async ({ page }) => {

@@ -79,7 +79,6 @@ test("embeds a cited chat on another origin and delivers an Inbox operator reply
     await chat.getByRole("button", { name: "Talk to a person" }).click();
     await expect(chat.getByText("Waiting for an operator.")).toBeVisible();
     await nav.getByRole("button", { name: /^Inbox/ }).click();
-    await page.reload();
     await page.getByRole("complementary", { name: "Conversation list" }).getByRole("button", { name: /Web visitor/ }).click();
     const thread = page.getByRole("region", { name: "Conversation transcript" });
     await thread.getByRole("button", { name: "Take conversation" }).click();

@@ -75,16 +75,21 @@ function WorkspaceContent({ privateAccount, initialView }: { privateAccount: boo
   const [railCollapsed, setRailCollapsed] = useState(false);
   const [search, setSearch] = useState("");
   const searchInput = useRef<HTMLInputElement>(null);
+  const headingFocus = useRef(0);
 
   useEffect(() => {
     function focusSearch(event: KeyboardEvent) {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
+        cancelAnimationFrame(headingFocus.current);
         searchInput.current?.focus();
       }
     }
     window.addEventListener("keydown", focusSearch);
-    return () => window.removeEventListener("keydown", focusSearch);
+    return () => {
+      cancelAnimationFrame(headingFocus.current);
+      window.removeEventListener("keydown", focusSearch);
+    };
   }, []);
 
   useEffect(() => {
@@ -123,18 +128,23 @@ function WorkspaceContent({ privateAccount, initialView }: { privateAccount: boo
 
   const canPollWeb = workspace?.webSync && view === "inbox" && !busy && !selecting;
   const selectedWebThread = workspace?.thread?.visitor === "Web visitor" ? workspace.thread.id : undefined;
-  const selectedVersion = selectedWebThread ? workspace?.thread?.updatedAt : undefined;
+  const webVersion = useEffectEvent((id: string) => workspace?.thread?.id === id ? workspace.thread.updatedAt : "");
   useEffect(() => {
     if (!canPollWeb) return;
     let active = true;
     let running = false;
+    let refreshOnReturn = false;
     async function refreshWeb() {
-      if (document.hidden || running) return;
+      if (!active || document.hidden || running) return;
       running = true;
       try {
-        const query = selectedWebThread ? `?thread=${encodeURIComponent(selectedWebThread)}&since=${encodeURIComponent(selectedVersion ?? "")}` : "";
+        const query = selectedWebThread ? `?thread=${encodeURIComponent(selectedWebThread)}&since=${encodeURIComponent(webVersion(selectedWebThread))}` : "";
         const { conversations, thread } = await api<{ conversations: Conversation[]; thread: Thread | null }>("inbox/sync" + query);
         if (active) {
+          const versions = new Map(conversations.map(({ id, updatedAt }) => [id, updatedAt]));
+          for (const [id, cached] of threadCache.current) {
+            if (versions.get(id) !== cached.updatedAt) threadCache.current.delete(id);
+          }
           if (thread) cacheThread(threadCache.current, thread);
           setWorkspace((current) => {
             if (!current) return current;
@@ -144,18 +154,30 @@ function WorkspaceContent({ privateAccount, initialView }: { privateAccount: boo
           });
         }
       } catch (failure) { if (active) sessionLost(failure); }
-      finally { running = false; }
+      finally {
+        running = false;
+        if (refreshOnReturn) {
+          refreshOnReturn = false;
+          void refreshWeb();
+        }
+      }
     }
+    function resumeWeb() {
+      if (document.hidden) return;
+      if (running) refreshOnReturn = true;
+      else void refreshWeb();
+    }
+    void refreshWeb();
     const interval = window.setInterval(() => void refreshWeb(), selectedWebThread ? 2_500 : 4_000);
-    window.addEventListener("focus", refreshWeb);
-    document.addEventListener("visibilitychange", refreshWeb);
+    window.addEventListener("focus", resumeWeb);
+    document.addEventListener("visibilitychange", resumeWeb);
     return () => {
       active = false;
       window.clearInterval(interval);
-      window.removeEventListener("focus", refreshWeb);
-      document.removeEventListener("visibilitychange", refreshWeb);
+      window.removeEventListener("focus", resumeWeb);
+      document.removeEventListener("visibilitychange", resumeWeb);
     };
-  }, [canPollWeb, selectedWebThread, selectedVersion]);
+  }, [canPollWeb, selectedWebThread]);
 
   function describeError(failure: unknown) {
     if (invalidatedSession(failure)) {
@@ -231,7 +253,8 @@ function WorkspaceContent({ privateAccount, initialView }: { privateAccount: boo
       else url.searchParams.set("view", next);
       window.history.pushState(null, "", url);
     }
-    if (focus) requestAnimationFrame(() => document.getElementById("page-title")?.focus({ preventScroll: true }));
+    cancelAnimationFrame(headingFocus.current);
+    if (focus) headingFocus.current = requestAnimationFrame(() => document.getElementById("page-title")?.focus({ preventScroll: true }));
   }
 
   function openProvider() {
@@ -243,7 +266,9 @@ function WorkspaceContent({ privateAccount, initialView }: { privateAccount: boo
     if (busy) return false;
     const attempt = ++selectingRequest.current;
     const active = workspace?.thread;
-    if (active) cacheThread(threadCache.current, active);
+    if (active && active.updatedAt === workspace?.conversations.find(({ id }) => id === active.id)?.updatedAt) {
+      cacheThread(threadCache.current, active);
+    }
     const copy = threadCache.current.get(id);
     const item = workspace?.conversations.find((conversation) => conversation.id === id);
     if (copy) {
