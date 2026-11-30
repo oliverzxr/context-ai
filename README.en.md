@@ -1,12 +1,19 @@
 # ContextAI
 
-[Português (Brasil)](README.md) · [Public demo](https://context-ai-flax.vercel.app) · [v1.0.0 candidate](docs/release-v1.md) · [Performance notes](docs/desempenho.md)
+[Português (Brasil)](README.md) · [Public demo](https://context-ai-flax.vercel.app) · [v1.0.0 candidate](docs/release-v1.md) · [Roadmap](docs/roadmap.md#english-summary) · [Interview guide (PT-BR)](docs/entrevista.md)
 
 [MIT license](LICENSE) · [CI history](https://github.com/oliverzxr/context-ai/actions/workflows/ci.yml)
 
 ContextAI is a customer support inbox with inspectable evidence. The agent retrieves passages, cites its sources, and hands over a conversation when the knowledge base cannot answer. A human operator can take over, reply from the same inbox, or return control to the agent.
 
-The published demo uses fictional data and extractive replies on Vercel Hobby and Supabase Free. The screenshots show the local release candidate.
+ContextAI reduces switching between the knowledge base and the customer conversation. Operators can inspect the evidence used by the agent and take over in the same transcript.
+
+| Environment | Availability |
+| --- | --- |
+| Published demo | Vercel Hobby and Supabase Free. Fictional data, guest access, and extractive replies without a Gemini key. |
+| Public candidate | The candidate adds an isolated Playground, archiving, and operational settings. The screenshots show this version. |
+| Private staging | Supabase Auth, Gemini BYOK, and an owner-authenticated widget preview on localhost. Core flows were verified with fictional data. |
+| Experimental and planned | Public generative chat, signup, and BYOK have separate release gates. See the [roadmap](docs/roadmap.md#english-summary) for planned milestones. |
 
 ![ContextAI inbox with a cited passage open](docs/screenshots/inbox.png)
 
@@ -35,6 +42,8 @@ Use the Git-ignored `.env.local` for the staging Supabase connection. Enable acc
 
 ## Architecture
 
+Next.js and React with TypeScript for the UI and API, Zod for input validation, Tailwind CSS and Lucide for the interface, PostgreSQL with pgvector for persistence and retrieval, and the Vercel AI SDK for Gemini. PGlite supplies the standalone local database option.
+
 ```mermaid
 flowchart LR
     Visitor["Anonymous demo"] --> API["Next.js API"]
@@ -54,7 +63,7 @@ flowchart LR
 ```
 
 - The server verifies the account and resolves its private workspace. Private data queries use a non-owner role with transaction-scoped row-level security. Demo sessions and private workspaces use separate entry points.
-- The RAG pipeline extracts text, indexes passages and retrieves by workspace and embedding space. Switching the embedding model requires reindexing. Citation validation protects reference integrity. Citation coverage measures the presence of evidence references.
+- The RAG pipeline extracts and indexes text, then retrieves by workspace and embedding space. Gemini separates supported facts and gaps in a structured reply. The server checks source quotes and numeric details, assigns markers, and stores citations with the transcript. A handoff can preserve a cited partial answer. Presence of citations has limited value as a measure of factual accuracy.
 - Human handling pauses automated replies. Resolved threads can be archived and restored while preserving transcripts, citations, events, and metrics. Daily activity uses the browser’s time zone.
 - Greetings, agent identity and explicit requests for a human use local policy. Factual questions use evidence retrieval with recent, relevant conversation context. Missing evidence can trigger transfer, offer support or return fallback copy.
 - A scoped visitor token authorizes each embedded transcript. Allowed origins and CSP restrict framing. The web channel uses extractive responses over seeded fictional sources. Public demo hosting requires an explicit `CONTEXTAI_WEB_DEMO_ENABLED=true` flag.
@@ -76,6 +85,8 @@ python scripts/evaluate.py --base-url http://localhost:3000 --output .data/evalu
 ```
 
 The Python runner checks retrieval, citation provenance, context, greetings, adversarial inputs and fallback in extractive mode. The opt-in Gemini suite also covers compound questions with partial evidence. The account integration suite exercises the Supabase SDK against a local HTTP fixture. CI includes a native PostgreSQL and pgvector job. [Candidate results](docs/release-v1.md)
+
+All three manual RAG regressions passed in 4.42 to 4.64 s on private staging. The maintainer observed 4 to 6 s for human replies and closure to reach the widget. A separate PostgreSQL benchmark reduced the median scope transaction from 753 to 602 ms. That warmed transaction represents a different measurement from end-to-end chat latency. [Performance methodology and measurements](docs/desempenho.md)
 
 The opt-in `npm run test:gemini -- --byok` exercises live RAG with synthetic documents using `GOOGLE_GENERATIVE_AI_API_KEY` from `.env.local`. To exercise the authenticated BYOK path, set `CONTEXT_TEST_LIVE_GEMINI=true` for the process and run `npm run test:auth:gemini`.
 

@@ -17,6 +17,8 @@ Uma segunda rodada alternou oito execuções do escopo antigo e oito do novo na 
 
 O Inbox guarda até 12 conversas em memória por montagem do aplicativo. A versão da fila invalida o conteúdo antigo. Respostas fora de ordem são descartadas. Mudanças de status e mensagens humanas aparecem antes da confirmação do servidor, com reconciliação ou restauração após o resultado. Solicitações de mensagem têm UUID persistido por conversa para uma repetição segura.
 
+Na homologação do mantenedor, as três consultas de RAG levaram 4,42 a 4,64 s, e mensagens humanas e encerramento chegaram ao widget em aproximadamente 4 a 6 s. Uma primeira conversa só apareceu após recarregar o Inbox. O teste de regressão suprimiu o próximo tick e reproduziu a ausência de consulta imediata ao entrar no Inbox. Agora a fila revalida ao entrar ou retomar após uma operação, e foco ou visibilidade atualizam o snapshot. Um retorno durante uma consulta ativa agenda uma revalidação adicional. Os intervalos do polling continuam os mesmos. Uma nova amostra em staging ainda é necessária para comparar latência de ponta a ponta.
+
 ## Comparação HTTP local
 
 Medianas de oito amostras após aquecimento, antes e depois, no mesmo computador e com Auth simulado e banco em memória. Cada rodada usou o mesmo histórico fictício. Os números representam a resposta HTTP, sem renderização nem rede do Supabase.

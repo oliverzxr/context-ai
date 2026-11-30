@@ -22,3 +22,9 @@ Abra o Inbox fictício e selecione uma resposta citada. Mostre o trecho e a pág
 - Como tratar falha e concorrência? Explique expiração do lease, liberação após erro, armazenamento transacional de mensagens e como o frontend distingue indisponibilidade, cota e credencial inválida.
 - Como medir a lentidão? Compare o RTT do PostgreSQL, as viagens dentro de uma transação, a espera do provedor e o intervalo de sincronização. Explique por que a interface pode reagir imediatamente antes do término da persistência. [Medições](desempenho.md)
 - O que falta para liberar o canal generativo? Discuta abuso distribuído, custo por workspace, identidade do visitante, revogação, observabilidade sem segredos e homologação com duas contas.
+
+## Decisões para defender
+
+- **Cobertura parcial.** Uma regra específica de pagamento descartava fatos recuperados. O contrato estruturado do Gemini separa fatos de lacunas. O servidor verifica citações e valores numéricos, persiste o texto fundamentado e só então aplica a política de encaminhamento. A validação de referência cabe no servidor. A avaliação de pertinência semântica exige casos reproduzíveis.
+- **Sincronização.** Polling condicional reutiliza a autorização da API e mantém a demonstração independente de um serviço de eventos. Ao voltar ao Inbox ou reativar a aba, a fila consulta o servidor imediatamente e invalida versões antigas em cache. O intervalo continua limitando o quão rápido atualizações remotas são vistas. Compare Realtime, SSE e WebSocket com um baseline antes de mudar a arquitetura. [Medições e trade-offs](desempenho.md)
+- **Publicação por capacidades.** A demonstração usa dados fictícios e geração extrativa. A homologação privada comprova fluxos com Supabase real e Gemini 3.5 Flash-Lite. Cadastro e BYOK públicos exigem uma decisão separada de segurança, retenção e abuse prevention. [Roadmap](roadmap.md)

@@ -1,12 +1,19 @@
 # ContextAI
 
-[English](README.en.md) · [Demonstração pública](https://context-ai-flax.vercel.app) · [Candidata v1.0.0](docs/release-v1.md) · [Guia técnico](docs/entrevista.md) · [Desempenho](docs/desempenho.md)
+[English](README.en.md) · [Demonstração pública](https://context-ai-flax.vercel.app) · [Candidata v1.0.0](docs/release-v1.md) · [Roadmap](docs/roadmap.md) · [Guia técnico](docs/entrevista.md)
 
 [Licença MIT](LICENSE) · [Histórico de CI](https://github.com/oliverzxr/context-ai/actions/workflows/ci.yml)
 
 Inbox de atendimento com fontes consultáveis. O agente recupera passagens da base de conhecimento, cita as que usou e encaminha o atendimento quando falta evidência. Uma pessoa pode assumir a conversa, responder pelo próprio Inbox e devolver o atendimento ao agente.
 
-A demonstração publicada roda em Vercel Hobby e Supabase Free com dados fictícios e respostas extrativas. As capturas mostram a candidata local.
+O ContextAI reduz a troca de ferramentas entre a consulta à base e a resposta ao cliente. Operadores conseguem inspecionar a evidência usada pelo agente e assumir a conversa no mesmo histórico.
+
+| Ambiente | Disponibilidade |
+| --- | --- |
+| Demonstração publicada | Vercel Hobby e Supabase Free. Dados fictícios, acesso sem cadastro e respostas extrativas sem chave Gemini. |
+| Candidata pública | A candidata acrescenta Playground isolado, arquivamento e configurações de operação. As capturas mostram esta versão. |
+| Homologação privada | Supabase Auth, Gemini BYOK e prévia do widget com sessão do proprietário, em localhost. Fluxos principais verificados com dados fictícios. |
+| Experimental e planejado | O widget público com respostas generativas, cadastro público e BYOK público têm critérios próprios de liberação. Próximos marcos estão no [roadmap](docs/roadmap.md). |
 
 ![Inbox do ContextAI com uma passagem de referência aberta](docs/screenshots/inbox.png)
 
@@ -43,6 +50,8 @@ Use o `.env.local` ignorado pelo Git para as variáveis do Supabase e o `.env.st
 
 ## Arquitetura
 
+Next.js e React com TypeScript na interface e na API, Zod para validar entradas, Tailwind CSS e Lucide na interface, PostgreSQL e pgvector para persistência e recuperação, e Vercel AI SDK para a integração Gemini. PGlite mantém a opção local sem serviço de banco.
+
 ```mermaid
 flowchart LR
     Demo["Demonstração anônima"] --> API["API Next.js"]
@@ -63,7 +72,7 @@ flowchart LR
 
 - A API verifica a sessão do Supabase no servidor. O workspace privado vem da conta autenticada. As consultas privadas usam um papel sem bypass de RLS e escopo por transação. A demonstração usa sessão anônima e dados separados.
 - PDF, TXT e Markdown são extraídos e divididos em passagens. O pgvector recupera as mais próximas dentro do workspace e do modelo de embeddings. Uma troca de modelo de embeddings exige reindexação.
-- As respostas em streaming citam passagens numeradas. A aplicação valida os identificadores das citações e guarda trechos junto ao histórico. A cobertura de citações indica presença de evidência referenciada e não estima precisão factual.
+- O Gemini separa fatos sustentados e lacunas em saída estruturada. O servidor confere trechos e valores numéricos, gera os marcadores e guarda citações junto ao histórico. Uma transferência pode preservar uma resposta parcial com suas fontes. A presença de citações tem alcance limitado como indicador de precisão factual.
 - Encaminhamento, atendimento humano, resolução e arquivamento registram eventos. O arquivamento preserva mensagens e métricas. Os gráficos agregam no fuso do navegador.
 - Cumprimentos, identidade e pedidos explícitos de atendimento usam a política local. Se faltar evidência para uma pergunta factual, o modo configurado encaminha, oferece atendimento ou envia uma mensagem. Uma oferta só muda a fila após a aceitação.
 - O widget compartilha a conversa com o Inbox. O visitante recebe a resposta final, enquanto citações, nomes de documentos, passagens e sinais de segurança ficam nas interfaces autorizadas. CSP limita a incorporação e a prévia privada exige sessão do proprietário em localhost. A demonstração local usa respostas extrativas de fontes fictícias, e o widget hospedado fica desativado por padrão.
@@ -85,6 +94,8 @@ python scripts/evaluate.py --base-url http://localhost:3000 --output .data/evalu
 ```
 
 O executor Python usa um corpus fictício para avaliar recuperação, citações, continuidade, cumprimentos, manipulação e contingência no modo extrativo. A suíte opcional do Gemini testa também perguntas compostas com cobertura parcial. A suíte de contas executa o SDK Supabase contra um serviço simulado local. O CI inclui testes de armazenamento com PostgreSQL e pgvector nativos. [Resultados da candidata](docs/release-v1.md)
+
+Na homologação privada, as três regressões manuais de RAG passaram em 4,42 a 4,64 s. O mantenedor observou 4 a 6 s para mensagens humanas e encerramento no widget. Uma medição separada com PostgreSQL real reduziu a mediana da transação de escopo de 753 para 602 ms. A comparação mede uma transação aquecida e tem alcance diferente da latência do atendimento completo. [Metodologia e medições](docs/desempenho.md)
 
 Os testes opt-in com Gemini usam a chave de um projeto gratuito em `.env.local`. Rode `npm run test:gemini -- --byok` para o fluxo de RAG e encaminhamento. Para testar BYOK na rota privada, defina `CONTEXT_TEST_LIVE_GEMINI=true` no processo e rode `npm run test:auth:gemini`. Use apenas documentos fictícios.
 

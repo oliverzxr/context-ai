@@ -18,7 +18,7 @@ O repositório público já aponta para o site de demonstração e ainda não te
 
 ## Critérios de publicação
 
-- [ ] Aprovar a candidata e decidir se a v1 abre somente a demonstração ou também as contas privadas.
+- [ ] Aprovar a prévia da demonstração. Cadastro, BYOK e widget generativo públicos seguem em revisões separadas.
 - [ ] Executar o GitHub Actions no commit candidato com PostgreSQL nativo e pgvector.
 - [ ] Em projeto separado, confirmar migração e papel RLS no Supabase. Testar isolamento entre duas contas em HTTPS, inclusive documentos, embeddings, conversas, configurações e credenciais.
 - [ ] Confirmar e-mail de cadastro e recuperação com SMTP autorizado no plano gratuito. Testar expiração e repetição de código, logout, sessão expirada e exclusão. Esta etapa é necessária para publicar contas.
@@ -44,17 +44,19 @@ O Gemini agora retorna partes documentadas com referências e partes sem cobertu
 
 Nesta rodada passaram 33 testes Vitest, 25 testes Playwright da demonstração na repetição serial, cinco testes de conta com Auth simulado e três testes com o Gemini real. Os dois novos cenários com Gemini 3.5 Flash-Lite cobrem questões simples, paráfrases, perguntas compostas com cobertura total ou parcial e uma lacuna completa. Um deles confirma que preço e citação persistem junto ao evento de encaminhamento no Inbox. O executor Python passou nos 13 casos sintéticos com indicadores operacionais inalterados.
 
-### Homologação manual restante
+### Homologação manual após a correção do RAG
 
-1. Na porta 3220, use uma conta de homologação com políticas fictícias. Pergunte pelas formas de pagamento quando a base documenta apenas o parcelamento. Confira que o Playground cita os termos disponíveis e informa a lacuna sobre os meios de pagamento.
-2. Abra a prévia do widget sem enviar mensagem e confira que a fila não ganhou uma conversa. Peça atendimento humano, assuma e responda no Inbox, devolva ao agente e resolva. Verifique que a IA pausa, que o Inbox mantém as evidências antigas, que o visitante pode iniciar novo atendimento e que o histórico anterior continua disponível.
-3. Em uma janela sem sessão e depois em outra conta descartável, abra a prévia privada e confirme o aviso de indisponibilidade. Para liberar funções públicas, conclua a validação das APIs em HTTPS e dos registros dependentes após exclusão, com uma conta descartável nova e sem alterar o workspace principal.
+O mantenedor validou os três casos de regressão em Supabase real e Gemini 3.5 Flash-Lite com dados fictícios. As respostas levaram de **4,42 a 4,64 s** e preservaram o conteúdo fundamentado e as citações quando havia uma lacuna. A rodada também confirmou atendimento bidirecional, autoria visual, encerramento sincronizado, novo atendimento independente, preservação do histórico e evidências, ausência de conversas vazias, ocultação visual de referências no widget e identidade do workspace privado.
+
+Mensagens humanas e encerramento levaram aproximadamente **4 a 6 s**, conforme observado pelo mantenedor. A primeira conversa nova exigiu F5 no Inbox e a seguinte apareceu automaticamente. O teste de regressão reproduziu a espera pelo próximo tick ao reentrar no Inbox. A candidata agora sincroniza imediatamente na reentrada, revalida após foco ou visibilidade e invalida o cache pela versão devolvida pelo servidor. A correção preserva os intervalos de polling. [Diagnóstico de desempenho](desempenho.md)
+
+Para aprovar a demonstração, confira a abertura sem cadastro, a conversa com citação, a transferência humana e o ciclo de resolução e arquivamento na prévia. Para liberar funções públicas restritas em outro momento, conclua a validação das APIs em HTTPS, revogação de sessões e registros dependentes após exclusão, com uma conta descartável. [Roadmap e critérios](roadmap.md)
 
 ### Integração e publicação
 
-1. Após aprovação, envie a branch candidata e abra um PR para `main`. Aguarde o GitHub Actions com PostgreSQL 17 e pgvector. O workflow existente inicia um banco próprio e roda Vitest, Playwright e builds, sem apontar para os bancos reais. A rodada oficial no commit candidato ainda está pendente.
-2. Revise a prévia Vercel em ambiente separado, com dados isolados, `PUBLIC_DEMO=true` e sem variáveis Gemini, Auth ou flags de prévia privada. Valide demonstração, importação permitida, RAG extrativo e saúde do banco. Se a prévia usar banco nativo, aponte para um banco destinado à prévia.
-3. Após nova aprovação, integre a branch, publique a demonstração e valide o URL público. Se a verificação falhar, restaure a implantação anterior. Só então aplique descrição, website e topics propostos e publique a tag e a release v1.0.0.
+1. Abra o PR da candidata para `main`. O GitHub Actions inicia seu próprio PostgreSQL 17 com pgvector e executa os testes e o build. Os bancos existentes ficam fora do workflow.
+2. Configure `DATABASE_URL` como variável sensível, somente no ambiente Preview e na branch da candidata, apontando para um PostgreSQL com pgvector dedicado à prévia. A Vercel força o modo demonstrativo. Deixe chaves Gemini, Supabase Auth e flags de prévia privada ausentes. Valide que o Inbox fictício abre, importa um documento de teste e responde sem provedor. [Variáveis por branch na Vercel](https://vercel.com/docs/environment-variables/manage-across-environments)
+3. Aguarde aprovação da prévia antes de integrar, atualizar a demonstração ou publicar a release. Preserve a implantação atual como opção de rollback. Aplique os metadados, tag e release somente após essa decisão.
 
 ## Limites e operação
 
