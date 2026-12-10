@@ -1,30 +1,15 @@
-# Proposta de release v1.0.0
+# ContextAI v1.0.0
 
-**Título sugerido** · ContextAI v1.0.0 — Atendimento assistido com evidências
+A v1.0.0 foi publicada em 30 de novembro de 2026 no commit `9e40743`. A demonstração abre diretamente no Inbox, com dados fictícios e respostas extrativas. Contas com Supabase Auth, Gemini BYOK e a prévia do widget com sessão do proprietário foram homologadas privadamente, em localhost. [Release publicada](https://github.com/oliverzxr/context-ai/releases/tag/v1.0.0) · [Demonstração](https://context-ai-flax.vercel.app/demo)
 
-**Descrição** · Um inbox de suporte que cita passagens da base de conhecimento, encaminha perguntas para atendimento humano, registra transições e separa experimentos dos indicadores operacionais.
+O CI do commit da tag passou, inclusive os testes de armazenamento com PostgreSQL nativo e pgvector. O snapshot publicado contém `0.1.0` no manifesto e no lockfile. A revisão documental posterior ao lançamento alinha ambos a `1.0.0` no código de trabalho. [CI da release](https://github.com/oliverzxr/context-ai/actions/runs/46360649228) · [Changelog](../CHANGELOG.md)
 
-O link para recrutadores é a demonstração fictícia. A candidata acrescenta contas privadas com Supabase Auth, Gemini BYOK e uma prévia autenticada do widget em localhost. A versão pública proposta mantém cadastro, BYOK e canal generativo bloqueados.
+## Critérios para abrir recursos privados
 
-## Metadados GitHub propostos
-
-| Campo | Valor |
-| --- | --- |
-| Descrição | Evidence-first support inbox with document RAG, Gemini BYOK, human handoff, and isolated evaluations. |
-| Website | [context-ai-flax.vercel.app](https://context-ai-flax.vercel.app) |
-| Tópicos | `nextjs` · `typescript` · `react` · `python` · `rag` · `gemini-api` · `artificial-intelligence` · `conversational-ai` · `postgresql` · `pgvector` · `supabase` · `customer-support` · `playwright` |
-
-O repositório público já aponta para o site de demonstração e ainda não tem tópicos. A branch pública padrão permanece `main`. A implantação existente respondeu HTTP 200 em `/`. O atalho `/demo` pertence à candidata. [Repositório público](https://github.com/oliverzxr/context-ai)
-
-## Critérios de publicação
-
-- [ ] Aprovar a prévia da demonstração. Cadastro, BYOK e widget generativo públicos seguem em revisões separadas.
-- [ ] Executar o GitHub Actions no commit candidato com PostgreSQL nativo e pgvector.
 - [ ] Em projeto separado, confirmar migração e papel RLS no Supabase. Testar isolamento entre duas contas em HTTPS, inclusive documentos, embeddings, conversas, configurações e credenciais.
 - [ ] Confirmar e-mail de cadastro e recuperação com SMTP autorizado no plano gratuito. Testar expiração e repetição de código, logout, sessão expirada e exclusão. Esta etapa é necessária para publicar contas.
 - [ ] Para habilitar o BYOK público, repetir conexão, troca e remoção com chaves de teste de dois workspaces. Manter a flag desligada enquanto a validação da infraestrutura estiver pendente.
 - [ ] Para publicar o widget fictício, validar a política de incorporação, a revogação de sessões e as cotas em HTTPS. Adotar limites e controles de abuso verificados antes de qualquer canal externo com Gemini.
-- [ ] Conferir a demonstração e os links do README. Atualizar metadados do repositório, versão do pacote, tag e release após aprovação.
 
 ## Rodada de validação local
 
@@ -50,13 +35,13 @@ O mantenedor validou os três casos de regressão em Supabase real e Gemini 3.5 
 
 Mensagens humanas e encerramento levaram aproximadamente **4 a 6 s**, conforme observado pelo mantenedor. A primeira conversa nova exigiu F5 no Inbox e a seguinte apareceu automaticamente. O teste de regressão reproduziu a espera pelo próximo tick ao reentrar no Inbox. A candidata agora sincroniza imediatamente na reentrada, revalida após foco ou visibilidade e invalida o cache pela versão devolvida pelo servidor. A correção preserva os intervalos de polling. [Diagnóstico de desempenho](desempenho.md)
 
-Para aprovar a demonstração, confira a abertura sem cadastro, a conversa com citação, a transferência humana e o ciclo de resolução e arquivamento na prévia. Para liberar funções públicas restritas em outro momento, conclua a validação das APIs em HTTPS, revogação de sessões e registros dependentes após exclusão, com uma conta descartável. [Roadmap e critérios](roadmap.md)
+O [PR da v1.0.0](https://github.com/oliverzxr/context-ai/pull/1) registra a integração. Para liberar recursos restritos, também é preciso validar a revogação de sessões e os registros dependentes após exclusão com uma conta descartável. [Roadmap e critérios](roadmap.md)
 
-### Integração e publicação
+### Verificação da revisão documental
 
-1. Abra o PR da candidata para `main`. O GitHub Actions inicia seu próprio PostgreSQL 17 com pgvector e executa os testes e o build. Os bancos existentes ficam fora do workflow.
-2. Configure `DATABASE_URL` como variável sensível, somente no ambiente Preview e na branch da candidata, apontando para um PostgreSQL com pgvector dedicado à prévia. A Vercel força o modo demonstrativo. Deixe chaves Gemini, Supabase Auth e flags de prévia privada ausentes. Valide que o Inbox fictício abre, importa um documento de teste e responde sem provedor. [Variáveis por branch na Vercel](https://vercel.com/docs/environment-variables/manage-across-environments)
-3. Aguarde aprovação da prévia antes de integrar, atualizar a demonstração ou publicar a release. Preserve a implantação atual como opção de rollback. Aplique os metadados, tag e release somente após essa decisão.
+Na revisão de 10 de dezembro de 2026, lint, typecheck e build passaram em uma cópia local do código da release, sem credenciais. Passaram 33 testes Vitest, 26 cenários Playwright da demo, cinco cenários de contas com Auth simulado e os 13 casos da avaliação extrativa em Python. Os indicadores permaneceram inalterados durante a avaliação. Os três testes opt-in com Gemini ficaram de fora desta rodada.
+
+Na demonstração publicada, uma sessão anônima importou um PDF fictício, recuperou uma passagem com citação no Playground e manteve os indicadores. Uma conversa separada percorreu resposta extrativa, encaminhamento, resposta do operador, resolução, arquivamento e restauração.
 
 ## Limites e operação
 

@@ -1,6 +1,8 @@
 # Changelog
 
-## Em preparação · v1.0.0
+## [v1.0.0](https://github.com/oliverzxr/context-ai/releases/tag/v1.0.0) · 2026-11-30
+
+A demonstração pública usa dados fictícios e respostas extrativas. Contas, BYOK e o widget generativo foram homologados privadamente. O manifesto e o lockfile receberam o número `1.0.0` na revisão documental posterior ao lançamento. O snapshot da tag conserva `0.1.0`.
 
 - Entrada bilíngue com caminho direto para a demonstração.
 - Supabase Auth com verificação de e-mail, recuperação, sessão, exclusão e workspace privado.

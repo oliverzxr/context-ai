@@ -1,77 +1,82 @@
-# ContextAI
+<p align="center"><img src="docs/readme/brand.svg" width="52" height="52" alt=""></p>
+<h1 align="center">ContextAI</h1>
+<p align="center"><strong>A support inbox with answers grounded in your documents<br>and a built-in handoff to human operators.</strong></p>
+<p align="center">
+  <a href="https://github.com/oliverzxr/context-ai/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/oliverzxr/context-ai/ci.yml?branch=main&amp;label=CI&amp;style=flat&amp;color=4b5563" alt="CI for the main branch"></a>
+  <a href="https://github.com/oliverzxr/context-ai/releases/tag/v1.0.0"><img src="https://img.shields.io/badge/release-v1.0.0-4b5563?style=flat" alt="Release v1.0.0"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-4b5563?style=flat" alt="MIT license"></a>
+</p>
+<p align="center"><a href="https://context-ai-flax.vercel.app/demo"><strong>Open the live demo</strong></a><br><sub>Fictional data, no sign-up · <a href="README.md" lang="pt-BR">Português</a></sub></p>
 
-[Português (Brasil)](README.md) · [Public demo](https://context-ai-flax.vercel.app) · [v1.0.0 candidate](docs/release-v1.md) · [Roadmap](docs/roadmap.md#english-summary) · [Interview guide (PT-BR)](docs/entrevista.md)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/inbox-en-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/readme/inbox-en-light.png">
+  <img src="docs/readme/inbox-en-light.png" alt="ContextAI Inbox with the queue on the left, an English conversation about returns and shipping in the middle, and the cited returns policy on the right" width="100%">
+</picture>
+<p align="center"><sub>The live demo Inbox with a cited passage open beside the conversation.</sub></p>
 
-[MIT license](LICENSE) · [CI history](https://github.com/oliverzxr/context-ai/actions/workflows/ci.yml)
+## Overview
 
-ContextAI is a customer support inbox with inspectable evidence. The agent retrieves passages, cites its sources, and hands over a conversation when the knowledge base cannot answer. A human operator can take over, reply from the same inbox, or return control to the agent.
+ContextAI brings the knowledge base, agent replies, and human queue into one workspace. Each citation opens the passage used in the reply. When an operator takes over, they can see the conversation history and the evidence the agent had available.
 
-ContextAI reduces switching between the knowledge base and the customer conversation. Operators can inspect the evidence used by the agent and take over in the same transcript.
+1. Open **Avery Morgan’s** conversation and select the returns policy citation.
+2. In a new conversation, ask *“How long does standard shipping take?”* and open the citation. Then ask *“What is the capital of Iceland?”* to trigger the default handoff when evidence is missing.
+3. Take the conversation, reply as an operator, and mark it resolved.
 
-| Environment | Availability |
+### Features
+
+| Area | What you can try in the demo |
 | --- | --- |
-| Published demo | Vercel Hobby and Supabase Free. Fictional data, guest access, and extractive replies without a Gemini key. |
-| Public candidate | The candidate adds an isolated Playground, archiving, and operational settings. The screenshots show this version. |
-| Private staging | Supabase Auth, Gemini BYOK, and an owner-authenticated widget preview on localhost. Core flows were verified with fictional data. |
-| Experimental and planned | Public generative chat, signup, and BYOK have separate release gates. See the [roadmap](docs/roadmap.md#english-summary) for planned milestones. |
+| **Inbox** | Search, filter, take over, resolve, archive and restore conversations while preserving the history. |
+| **Data** | Import and index text-based PDFs, TXT, and Markdown. |
+| **Playground** | Test questions, inspect citations and simulate handoffs apart from the queue and operational metrics. |
+| **Insights** | Track conversation volume, support states and citation coverage. |
 
-![ContextAI inbox with a cited passage open](docs/screenshots/inbox.png)
+## From retrieval to human handoff
 
-[Entry](docs/screenshots/entry.png) · [Agent](docs/screenshots/agent.png) · [Insights](docs/screenshots/insights.png) · [Mobile recovery](docs/screenshots/recovery-mobile.png) · [Mobile inbox](docs/screenshots/mobile-inbox.png)
-
-## Try it
-
-Open Avery’s conversation and select a citation. Start a new thread and ask “How long does standard shipping take?” followed by “What is the capital of Iceland?” to trigger a handoff. Take the conversation, send an operator reply, then resolve, archive, and restore the thread. Import a text-based PDF, TXT, or Markdown file in **Data** and use **Playground** to test a question without changing the queue or operational metrics.
-
-In the local demo, go to **Integrations**, enable the web channel, and save the prefilled origin. Open the fictional store, start a chat, and request an operator. Take the web conversation in the Inbox and watch the reply arrive in the widget. [Widget screenshot](docs/screenshots/widget.png)
-
-## Local setup
-
-Use Node.js 24. The demo starts without API keys or external services.
-
-```sh
-npm ci
-npm run dev
-```
-
-Open [localhost:3000](http://localhost:3000) or go directly to [the demo inbox](http://localhost:3000/demo). Embedded PostgreSQL runs through PGlite with data in `.data/contextai`. For native PostgreSQL with pgvector, run `docker compose up -d` and set `DATABASE_URL` from [the environment example](.env.example).
-
-To test private accounts, use a separate Supabase Free project. Enable Email authentication and confirmation. Set **Authentication → URL Configuration → Site URL** to your test origin. Include `{{ .Token }}` in the **Confirm signup** and **Reset password** templates. The app accepts codes in the form. Self-hosted development can use Mailpit. Supabase’s default hosted SMTP only sends to project team members, so external signup requires authorized SMTP and a deliverability check. [Setup guide](docs/account-setup.md) · [Supabase SMTP documentation](https://supabase.com/docs/guides/auth/auth-smtp)
-
-Use the Git-ignored `.env.local` for the staging Supabase connection. Enable account BYOK and the owner-only widget preview independently through `.env.staging.local`. Save a key in **Agent settings → AI provider**. Private accounts use their workspace key for generation and for a fixed 768-dimensional Gemini Embedding 2 index. The legacy loopback modes use separate local data. [Staging setup and restart commands](docs/account-setup.md) · [Gemini key setup](https://ai.google.dev/gemini-api/docs/api-key) · [Gemini plans](https://ai.google.dev/gemini-api/docs/pricing)
+1. **Indexing.** The server extracts text, splits documents into passages and stores vectors with source metadata. PDFs retain page information.
+2. **Retrieval.** pgvector ranks passages by cosine distance within the workspace and embedding model. The demo computes term-based vectors locally. Gemini mode uses semantic embeddings and structured generation.
+3. **Response.** The demo selects excerpts from its sources. In Gemini mode, the server checks references and retrieved excerpts before saving the message and its citations. Partially grounded replies can retain their sources during handoff.
+4. **Continuity.** When evidence is missing, the policy can transfer the conversation, offer human support or show a fallback message. Generation pauses while an operator handles the conversation. The operator can resolve it or return it to the agent.
 
 ## Architecture
 
-Next.js and React with TypeScript for the UI and API, Zod for input validation, Tailwind CSS and Lucide for the interface, PostgreSQL with pgvector for persistence and retrieval, and the Vercel AI SDK for Gemini. PGlite supplies the standalone local database option.
-
 ```mermaid
-flowchart LR
-    Visitor["Anonymous demo"] --> API["Next.js API"]
-    Account["Verified account"] --> Auth["Supabase Auth"]
-    Auth --> API
-    API --> Scope["Workspace scope and RLS"]
-    Scope --> Postgres["PostgreSQL + pgvector"]
-    Widget["Embedded chat"] --> VisitorSession["Visitor session and limits"]
-    VisitorSession --> API
-    API --> Policy["Intent, language and fallback"]
-    Policy --> RAG["Extraction, embeddings and retrieval"]
-    RAG --> Postgres
-    RAG --> Reply["Extractive reply or Gemini BYOK"]
-    Reply --> Evidence["Validated citation references"]
-    Evidence --> Inbox["Support inbox or isolated Playground"]
-    Inbox --> Handoff["Human support and event history"]
+flowchart TB
+    UI["Inbox · Data · Playground · Insights"] --> API["Next.js API · validation and session"]
+    Auth["Supabase Auth · private staging"] --> API
+    API --> RAG["Ingestion, retrieval and response"]
+    API --> Support["Conversations, events and human queue"]
+    RAG --> DB[("PostgreSQL + pgvector")]
+    Support --> DB
+    RAG --> Gemini["Gemini · opt-in mode"]
 ```
 
-- The server verifies the account and resolves its private workspace. Private data queries use a non-owner role with transaction-scoped row-level security. Demo sessions and private workspaces use separate entry points.
-- The RAG pipeline extracts and indexes text, then retrieves by workspace and embedding space. Gemini separates supported facts and gaps in a structured reply. The server checks source quotes and numeric details, assigns markers, and stores citations with the transcript. A handoff can preserve a cited partial answer. Presence of citations has limited value as a measure of factual accuracy.
-- Human handling pauses automated replies. Resolved threads can be archived and restored while preserving transcripts, citations, events, and metrics. Daily activity uses the browser’s time zone.
-- Greetings, agent identity and explicit requests for a human use local policy. Factual questions use evidence retrieval with recent, relevant conversation context. Missing evidence can trigger transfer, offer support or return fallback copy.
-- A scoped visitor token authorizes each embedded transcript. Allowed origins and CSP restrict framing. The web channel uses extractive responses over seeded fictional sources. Public demo hosting requires an explicit `CONTEXTAI_WEB_DEMO_ENABLED=true` flag.
-- A workspace key is encrypted using AES-256-GCM and the workspace ID as associated data. Browsers receive status and a masked suffix. Upload limits, atomic quotas and a per-thread lease keep requests bounded.
+Route Handlers enforce input validation, authorization and quotas. The storage layer shares queries and transactions across native PostgreSQL and PGlite. The HTTP contract includes the NDJSON events used to stream replies. [API reference](docs/api.md)
 
-[HTTP API](docs/api.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE)
+## Stack
 
-## Tests and evaluation
+| Layer | Technologies |
+| --- | --- |
+| **Application** | Next.js App Router, React, TypeScript, Tailwind CSS, Lucide and Zod |
+| **Storage and identity** | PostgreSQL, pgvector, PGlite for local execution and Supabase Auth in staging |
+| **Knowledge and AI** | pdf-parse, vector retrieval, Vercel AI SDK and Gemini in opt-in mode |
+| **Verification** | Vitest, Playwright, axe, Python and GitHub Actions |
+
+## Engineering and security
+
+- **Workspace scope.** The demo uses an anonymous session. In staging, the verified identity determines the workspace on the server, and private queries use a restricted role with row-level security (RLS) policies.
+- **Credentials and quotas.** User-supplied Gemini API keys (BYOK) are encrypted with AES-256-GCM and bound to the workspace. The API enforces request, document size and AI concurrency limits.
+- **Conversation consistency.** Message submission uses per-conversation idempotency identifiers. The Inbox and widget check history versions to reduce repeated transfers. The widget preview restricts embedding origins and keeps evidence within the authorized operator interface.
+
+[Technical decisions in Portuguese](docs/entrevista.md) · [Performance and synchronization in Portuguese](docs/desempenho.md)
+
+## Tests and results
+
+CI for the `v1.0.0` tag passed lint, typechecking, Vitest, native PostgreSQL 17 and pgvector storage tests, the build, demo Playwright tests, and account Playwright tests with simulated Supabase Auth. Staging with real Supabase and Gemini uses separate scenarios and fictional data. [CI run](https://github.com/oliverzxr/context-ai/actions/runs/46360649228) · [Release evidence in Portuguese](docs/release-v1.md)
+
+<details>
+<summary>Run the local test suite</summary>
 
 ```sh
 npm run lint
@@ -81,15 +86,40 @@ npm run build
 npx playwright install chromium
 npm run test:e2e
 npm run test:auth
+```
+
+With the local demo running, the Python evaluator checks retrieval, citations, continuity and fallback behavior on a synthetic corpus.
+
+```sh
 python scripts/evaluate.py --base-url http://localhost:3000 --output .data/evaluation.json
 ```
 
-The Python runner checks retrieval, citation provenance, context, greetings, adversarial inputs and fallback in extractive mode. The opt-in Gemini suite also covers compound questions with partial evidence. The account integration suite exercises the Supabase SDK against a local HTTP fixture. CI includes a native PostgreSQL and pgvector job. [Candidate results](docs/release-v1.md)
+</details>
 
-All three manual RAG regressions passed in 4.42 to 4.64 s on private staging. The maintainer observed 4 to 6 s for human replies and closure to reach the widget. A separate PostgreSQL benchmark reduced the median scope transaction from 753 to 602 ms. That warmed transaction represents a different measurement from end-to-end chat latency. [Performance methodology and measurements](docs/desempenho.md)
+## Local setup
 
-The opt-in `npm run test:gemini -- --byok` exercises live RAG with synthetic documents using `GOOGLE_GENERATIVE_AI_API_KEY` from `.env.local`. To exercise the authenticated BYOK path, set `CONTEXT_TEST_LIVE_GEMINI=true` for the process and run `npm run test:auth:gemini`.
+Use **Node.js 24** and run these commands from the repository root.
 
-## Release limits
+```sh
+npm ci
+npm run dev
+```
 
-The public demo uses lexical retrieval and extractive replies. Email confirmation and password recovery were verified manually against real Supabase and SMTP. Public signup, public BYOK and external generative chat remain disabled. The staging widget requires the owner's authenticated session on the loopback instance and keeps citations, source details and security events in the operator-facing interfaces. PDFs require selectable text. Document filtering and security signals provide partial prompt-injection resistance. [Release checklist and test results](docs/release-v1.md)
+Open [localhost:3000/demo](http://localhost:3000/demo). The default configuration uses PGlite in `.data/contextai` and starts without an API key or an external database. To use PostgreSQL with pgvector, run `docker compose up -d` and set `DATABASE_URL` in `.env.local`. [Example environment variables](.env.example)
+
+## Environments, limits and roadmap
+
+| Environment | Scope |
+| --- | --- |
+| **Live demo** | Vercel and Supabase. Fictional workspace, extractive replies and anonymous access. |
+| **Local demo** | The same extractive mode, with the option to try the widget on a fictional local site. |
+| **Private staging** | Supabase Auth accounts, Gemini BYOK generation and embeddings, and a localhost widget preview requiring the owner’s session. [Setup in Portuguese](docs/account-setup.md) |
+| **Planned** | Public sign-up, public BYOK and an external generative channel depend on HTTPS validation, isolation, privacy and abuse controls. [Roadmap](docs/roadmap.md#english-summary) |
+
+Scanned PDFs require OCR before import. Demo retrieval depends on terms shared with the knowledge base, and embedded instruction filters provide partial coverage. Citations expose where the text came from. Each claim's accuracy requires its own evaluation.
+
+## Documentation and license
+
+- [v1.0.0 release notes](https://github.com/oliverzxr/context-ai/releases/tag/v1.0.0) and [changelog](CHANGELOG.md)
+- [Demo walkthrough and code tour in Portuguese](docs/entrevista.md)
+- [MIT license](LICENSE)
