@@ -27,7 +27,7 @@ A v1.0 mantém demonstração extrativa, importação de documentos, citações,
 
 ## v1.1 Public Beta
 
-A candidata implementa Auth hospedado com uma origem HTTPS explícita, cadastro suspensível com teto atômico, cotas de e-mail e entrada separada para a demonstração. Reaproveita o BYOK e os workspaces individuais. A homologação remota exige SMTP externo validado, duas contas e dois projetos Gemini independentes, além de verificação de sessão, isolamento e exclusão. A abertura do widget generativo fica para uma decisão posterior. [Runbook e critérios de publicação](public-beta.md)
+A candidata implementa Auth hospedado com uma origem HTTPS explícita, cadastro suspensível com teto atômico, cotas de e-mail e entrada separada para a demonstração. Reaproveita o BYOK e os workspaces individuais. CI e prévia HTTPS protegida foram validados, com cadastro fechado. A homologação ainda exige SMTP externo validado, duas contas e dois projetos Gemini independentes, além de verificação de sessão, isolamento e exclusão. A abertura do widget generativo fica para uma decisão posterior. [Runbook e critérios de publicação](public-beta.md)
 
 ## English summary
 
