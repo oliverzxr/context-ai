@@ -1,13 +1,13 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { authConfig } from "./server/config";
+import { authConfig, matchesAccountOrigin } from "./server/config";
 import { authCookieOptions } from "./server/auth-cookies";
 
 export async function proxy(request: NextRequest) {
   const env = authConfig();
   if (!env) return NextResponse.redirect(new URL("/", request.url));
   const redirect = () => NextResponse.redirect(new URL("/?view=login", env.origin));
-  if ((request.headers.get("host") ?? request.nextUrl.host) !== new URL(env.origin).host) return redirect();
+  if (!matchesAccountOrigin(env, request.headers, request.nextUrl.host)) return redirect();
   let response = NextResponse.next({ request });
   const client = createServerClient(env.SUPABASE_URL, env.SUPABASE_PUBLISHABLE_KEY, {
     cookieOptions: authCookieOptions(env.secure),

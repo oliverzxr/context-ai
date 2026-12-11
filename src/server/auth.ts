@@ -1,16 +1,24 @@
 import { createHmac } from "node:crypto";
 import { createServerClient } from "@supabase/ssr";
 import { createClient, type AuthError } from "@supabase/supabase-js";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { z } from "zod";
 import { passwordIssue, otpPattern, passwordMaxBytes } from "@/lib/auth-policy";
 import { purgeAccountData } from "./accounts";
 import { authCookieOptions } from "./auth-cookies";
 import { completeRecovery, grantRecovery, recoveryLifetime } from "./auth-recovery";
-import { authConfig } from "./config";
+import { authConfig, matchesAccountOrigin, pilotCountryAllowed } from "./config";
 import { database, type Query } from "./db";
 import { AppError } from "./errors";
 import { charge } from "./store";
+import { signupAvailable } from "./signup";
+
+export async function pageAccountAccess() {
+  const env = authConfig();
+  const incoming = await headers();
+  if (!env || !matchesAccountOrigin(env, incoming)) return { enabled: false, signupOpen: false };
+  return { enabled: true, hosted: env.hosted, signupOpen: pilotCountryAllowed(env, incoming) && await signupAvailable(env) };
+}
 
 export function requireAuthConfig() {
   const config = authConfig();
@@ -58,7 +66,7 @@ const newPassword = z.string()
 const code = z.string().regex(otpPattern);
 export const accountAction = z.discriminatedUnion("action", [
   z.object({ action: z.literal("login"), email, password }).strict(),
-  z.object({ action: z.literal("signup"), email, password: newPassword }).strict(),
+  z.object({ action: z.literal("signup"), email, password: newPassword, adult: z.literal(true).optional() }).strict(),
   z.object({ action: z.literal("confirm"), email, code }).strict(),
   z.object({ action: z.literal("resend"), email }).strict(),
   z.object({ action: z.literal("recover"), email }).strict(),
@@ -108,6 +116,10 @@ function checkDelivery(error: AuthError | null, cooldown: number) {
 
 export async function handleAccountAction(input: z.infer<typeof accountAction>) {
   const env = requireAuthConfig();
+  if (input.action === "signup") {
+    if (!await signupAvailable(env)) throw new AppError(403, "auth_signup_closed", "Registration is currently paused.");
+    if (env.hosted && !input.adult) throw new AppError(400, "auth_adult_required", "Confirm that you are at least 18 years old.");
+  }
   const client = await accountClient();
   const { auth } = client;
   const resendAfter = env.CONTEXTAI_AUTH_EMAIL_COOLDOWN_SECONDS;
@@ -119,6 +131,16 @@ export async function handleAccountAction(input: z.infer<typeof accountAction>) 
       if (deliversEmail) await reserveEmail(query, recipient, resendAfter);
       await charge(query, `auth:${deliversEmail ? "delivery" : "verify"}:${recipient}`, deliversEmail ? 4 : 10, 900);
       await charge(query, deliversEmail ? "auth:global:delivery" : "auth:global:verify", deliversEmail ? 24 : 120, 900);
+      if (deliversEmail && env.CONTEXTAI_AUTH_EMAILS_PER_HOUR && env.CONTEXTAI_AUTH_EMAILS_PER_DAY) {
+        const hourly = env.CONTEXTAI_AUTH_EMAILS_PER_HOUR;
+        const daily = env.CONTEXTAI_AUTH_EMAILS_PER_DAY;
+        if (input.action === "signup") {
+          await charge(query, "auth:signup:hour", Math.floor(hourly / 2), 3600);
+          await charge(query, "auth:signup:day", Math.floor(daily / 2), 86400);
+        }
+        await charge(query, "auth:mail:hour", hourly, 3600);
+        await charge(query, "auth:mail:day", daily, 86400);
+      }
       await query("DELETE FROM contextai.rate_limits WHERE window_start < now() - interval '2 days' AND bucket LIKE 'auth:%'");
       if (deliversEmail) await query("DELETE FROM contextai.auth_email_cooldowns WHERE available_at < now() - interval '1 day'");
     });
@@ -126,8 +148,12 @@ export async function handleAccountAction(input: z.infer<typeof accountAction>) 
 
   switch (input.action) {
     case "signup": {
-      const { data, error } = await auth.signUp({ email: input.email, password: input.password });
+      const { data, error } = await auth.signUp({ email: input.email, password: input.password,
+        ...(env.hosted ? { options: { data: { contextai_pilot_adult: true } } } : {}) });
       if (error) {
+        if (env.hosted && !await signupAvailable(env)) {
+          throw new AppError(403, "auth_signup_closed", "Registration is currently paused.");
+        }
         if (error.code === "user_already_exists" || error.code === "email_exists" || error.code === "over_email_send_rate_limit") {
           return { next: "confirm", resendAfter };
         }

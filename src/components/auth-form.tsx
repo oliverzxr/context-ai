@@ -40,6 +40,13 @@ export function useAuthErrors() {
         return t("Verify your email before signing in.", "Verifique seu e-mail antes de entrar.");
       case "account_required":
         return t("Sign in again to continue.", "Entre novamente para continuar.");
+      case "auth_signup_closed":
+        return t("New registration is currently paused. You can still sign in or try the demo.",
+          "Novos cadastros estão suspensos. Você ainda pode entrar ou experimentar a demonstração.");
+      case "auth_signup_region":
+        return t("New accounts for the pilot are available in Brazil.", "O cadastro do piloto está disponível no Brasil.");
+      case "auth_adult_required":
+        return t("Confirm that you are at least 18 years old.", "Confirme que você tem pelo menos 18 anos.");
       case "auth_code_unverified":
         return t("Check that the code matches your latest email. If it has expired, request a new one.", "Confira se o código é o do e-mail mais recente. Se expirou, solicite outro.");
       case "auth_code_invalid":

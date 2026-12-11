@@ -2,6 +2,8 @@
 
 A v1.0.0 foi publicada em 30 de novembro de 2026 no commit `9e40743`. A demonstração abre diretamente no Inbox, com dados fictícios e respostas extrativas. Contas com Supabase Auth, Gemini BYOK e a prévia do widget com sessão do proprietário foram homologadas privadamente, em localhost. [Release publicada](https://github.com/oliverzxr/context-ai/releases/tag/v1.0.0) · [Demonstração](https://context-ai-flax.vercel.app/demo)
 
+A candidata v1.1 tem critérios próprios para homologação HTTPS e cadastro controlado. [Runbook da Public Beta](public-beta.md)
+
 O CI do commit da tag passou, inclusive os testes de armazenamento com PostgreSQL nativo e pgvector. O snapshot publicado contém `0.1.0` no manifesto e no lockfile. A revisão documental posterior ao lançamento alinha ambos a `1.0.0` no código de trabalho. [CI da release](https://github.com/oliverzxr/context-ai/actions/runs/46360649228) · [Changelog](../CHANGELOG.md)
 
 ## Critérios para abrir recursos privados

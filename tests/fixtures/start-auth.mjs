@@ -107,18 +107,25 @@ const auth = createServer((req, res) => {
 });
 auth.listen(3212, "localhost");
 await once(auth, "listening");
-const next = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "--hostname", "localhost", "--port", "3211"], {
-  env: { ...process.env, CONTEXTAI_AUTH_ENABLED: "true", CONTEXTAI_ACCOUNT_BYOK: "true",
-    CONTEXTAI_PRIVATE_WEB_PREVIEW: "true",
-    CONTEXTAI_KEY_ENCRYPTION_KEY: Buffer.alloc(32, 8).toString("base64url"),
-    DATABASE_URL: "", POSTGRES_URL: "", DATA_DIRECTORY: "memory://", PUBLIC_DEMO: "false", VERCEL: "",
-    AI_MODE: "demo", CONTEXTAI_AUTH_ORIGIN: "http://localhost:3211", SUPABASE_URL: "http://localhost:3212",
-    SUPABASE_PUBLISHABLE_KEY: key, SUPABASE_SECRET_KEY: admin, GOOGLE_GENERATIVE_AI_API_KEY: "" },
-  stdio: "inherit",
-});
+const provider = process.env.CONTEXT_TEST_LIVE_GEMINI === "true" ? [] :
+  ["--import", new URL("./gemini-provider.mjs", import.meta.url).href];
+function startApp(port, signup) {
+  return spawn(process.execPath, [...provider, "node_modules/next/dist/bin/next", "start", "--hostname", "localhost", "--port", String(port)], {
+    env: { ...process.env, CONTEXTAI_AUTH_ENABLED: "true", CONTEXTAI_ACCOUNT_BYOK: "true", CONTEXTAI_SIGNUP_ENABLED: String(signup),
+      CONTEXTAI_AUTH_EMAILS_PER_HOUR: signup ? "96" : "2", CONTEXTAI_AUTH_EMAILS_PER_DAY: signup ? "2304" : "4",
+      CONTEXTAI_PRIVATE_WEB_PREVIEW: "true",
+      CONTEXTAI_KEY_ENCRYPTION_KEY: Buffer.alloc(32, 8).toString("base64url"),
+      DATABASE_URL: "", POSTGRES_URL: "", DATA_DIRECTORY: "memory://", PUBLIC_DEMO: "false", VERCEL: "",
+      AI_MODE: "demo", CONTEXTAI_AUTH_ORIGIN: `http://localhost:${port}`, SUPABASE_URL: "http://localhost:3212",
+      SUPABASE_PUBLISHABLE_KEY: key, SUPABASE_SECRET_KEY: admin, GOOGLE_GENERATIVE_AI_API_KEY: "" },
+    stdio: "inherit",
+  });
+}
+const apps = [startApp(3211, true)];
+if (process.env.CONTEXT_TEST_LIVE_GEMINI !== "true") apps.push(startApp(3213, false));
 function close() {
-  next.kill();
+  for (const app of apps) app.kill();
   auth.close();
 }
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, close);
-next.on("exit", (code) => { auth.close(); process.exitCode = code ?? 0; });
+for (const app of apps) app.on("exit", (code) => { close(); process.exitCode = code ?? process.exitCode ?? 0; });
