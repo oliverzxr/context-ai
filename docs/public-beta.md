@@ -123,6 +123,8 @@ No PostgreSQL remoto, uma inserção de controle foi recusada, uma inscrição e
 
 O pedido real de recuperação da conta B foi executado pela interface HTTPS. O Auth retornou HTTP 500 no envio, também reproduzido em chamada de diagnóstico ao Supabase. O log do Auth registrou a recusa SMTP `534 5.7.9 WebLoginRequired` do Gmail. A entrega de OTP não foi confirmada. Entre no Gmail dedicado pelo navegador e resolva o alerta de segurança, se houver. Se for preciso substituir a credencial, gere uma senha de app nessa conta e insira-a diretamente no campo **Password** do SMTP do Supabase de homologação. [Códigos SMTP do Gmail](https://support.google.com/mail/answer/3726730) · [Senha de app](https://support.google.com/accounts/answer/185833)
 
+Após a restauração da conta remetente e a substituição da senha de app, uma nova solicitação pela prévia HTTPS avançou para a tela de verificação. Uma consulta aos metadados do Gmail confirmou a chegada da nova mensagem na caixa B em 12 de dezembro de 2026, por volta das 14h27, horário de Brasília. O código e o corpo da mensagem ficaram fora das evidências. A validação da troca de senha e dos demais cenários de sessão depende da conclusão na interface. A entrega do OTP de cadastro para a conta A permanece pendente.
+
 O prazo da lista desta rodada termina em 14 de dezembro de 2026 às 10h51, no horário de Brasília. Ao terminar a rodada, suspenda novas inscrições com `enabled=false` em `contextai.signup_gate`. O [SQL de homologação](../scripts/sql/staging-signup-allowlist.sql) recebe salt e resumos por variáveis da transação. Execute-o apenas no projeto de homologação. Não publique os valores nem as identidades dos testadores.
 
 ### Documentos para o ensaio de RAG
