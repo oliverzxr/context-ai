@@ -114,3 +114,22 @@ Rodada de 11 de dezembro de 2026 na revisão `e6bed57dec210123a7baea3bf09fc0a9a2
 | Demonstração pública | O endpoint publicado retornou HTTP 200. As refs de `main` e `v1.0.0` seguiram nos commits originais. [Demonstração](https://context-ai-flax.vercel.app/demo) |
 
 A próxima etapa exige duas caixas de teste autorizadas e dois projetos Gemini independentes. Valide primeiro se o Gmail configurado é dedicado e não use credenciais pessoais. Para verificar o cadastro sem abri-lo ao público, limite as admissões de teste aos dois endereços autorizados no banco de homologação. Digite cada chave Gemini diretamente em **Agente → Provedor de IA** na conta de teste correspondente. A entrega de OTP, a sessão autenticada, a revogação, o RAG generativo e a exclusão em dois workspaces reais continuam pendentes.
+
+### Admissão restrita para o ensaio
+
+Em 12 de dezembro de 2026, a lista temporária de dois endereços autorizados foi instalada somente no Supabase de homologação. O trigger do banco cruza o endereço normalizado com resumos criptográficos sob salt, exige prazo vigente e consome a vaga na mesma transação. A tabela da lista usa RLS e os papéis da Data API não têm acesso. O teto de duas contas reserva uma vaga nova, pois a conta B já estava confirmada. Mesmo chamadas diretas ao Supabase Auth passam pelo trigger. A [prévia](https://context-ai-beta-staging-git-codex-v1-1-public-beta-tryhard1.vercel.app) exige autenticação da Vercel.
+
+No PostgreSQL remoto, uma inserção de controle foi recusada, uma inscrição elegível foi aceita e revertida, e a mesma inscrição foi recusada com a lista vencida na transação de teste. A conexão ao pooler validou TLS. Esses resultados verificam o controle de admissão. As inserções de teste no banco não passam pelo envio de e-mail do Auth.
+
+O pedido real de recuperação da conta B foi executado pela interface HTTPS. O Auth retornou HTTP 500 no envio, também reproduzido em chamada de diagnóstico ao Supabase. O log do Auth registrou a recusa SMTP `534 5.7.9 WebLoginRequired` do Gmail. A entrega de OTP não foi confirmada. Entre no Gmail dedicado pelo navegador e resolva o alerta de segurança, se houver. Se for preciso substituir a credencial, gere uma senha de app nessa conta e insira-a diretamente no campo **Password** do SMTP do Supabase de homologação. [Códigos SMTP do Gmail](https://support.google.com/mail/answer/3726730) · [Senha de app](https://support.google.com/accounts/answer/185833)
+
+O prazo da lista desta rodada termina em 14 de dezembro de 2026 às 10h51, no horário de Brasília. Ao terminar a rodada, suspenda novas inscrições com `enabled=false` em `contextai.signup_gate`. O [SQL de homologação](../scripts/sql/staging-signup-allowlist.sql) recebe salt e resumos por variáveis da transação. Execute-o apenas no projeto de homologação. Não publique os valores nem as identidades dos testadores.
+
+### Documentos para o ensaio de RAG
+
+| Conta | Documento sintético | Resultado esperado |
+| --- | --- | --- |
+| A | [Aurora](../tests/fixtures/public-beta/aurora.txt) | Perguntar pelo prazo de inspeção do sensor Lume deve retornar 11 dias úteis e citar Aurora. |
+| B | [Meridiano](../tests/fixtures/public-beta/meridiano.txt) | Perguntar pelo prazo de calibração do medidor Prisma deve retornar 17 dias úteis e citar Meridiano. |
+
+Importe apenas o documento da conta correspondente. Pergunte também pelo assunto da outra conta. A resposta deve indicar falta de evidência e não deve citar o arquivo do outro workspace. Confira as chamadas de embeddings e geração nos dois projetos Gemini. Na conta B legada, confirme a declaração de elegibilidade antes de liberar a configuração de Gemini.
