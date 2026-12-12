@@ -123,7 +123,18 @@ No PostgreSQL remoto, uma inserção de controle foi recusada, uma inscrição e
 
 O pedido real de recuperação da conta B foi executado pela interface HTTPS. O Auth retornou HTTP 500 no envio, também reproduzido em chamada de diagnóstico ao Supabase. O log do Auth registrou a recusa SMTP `534 5.7.9 WebLoginRequired` do Gmail. A entrega de OTP não foi confirmada. Entre no Gmail dedicado pelo navegador e resolva o alerta de segurança, se houver. Se for preciso substituir a credencial, gere uma senha de app nessa conta e insira-a diretamente no campo **Password** do SMTP do Supabase de homologação. [Códigos SMTP do Gmail](https://support.google.com/mail/answer/3726730) · [Senha de app](https://support.google.com/accounts/answer/185833)
 
-Após a restauração da conta remetente e a substituição da senha de app, uma nova solicitação pela prévia HTTPS avançou para a tela de verificação. Uma consulta aos metadados do Gmail confirmou a chegada da nova mensagem na caixa B em 12 de dezembro de 2026, por volta das 14h27, horário de Brasília. O código e o corpo da mensagem ficaram fora das evidências. A validação da troca de senha e dos demais cenários de sessão depende da conclusão na interface. A entrega do OTP de cadastro para a conta A permanece pendente.
+Após a restauração da conta remetente e a substituição da senha de app, uma nova solicitação pela prévia HTTPS avançou para a tela de verificação. Uma consulta aos metadados do Gmail confirmou a chegada da nova mensagem na caixa B em 12 de dezembro de 2026, por volta das 14h27, horário de Brasília. O código e o corpo da mensagem ficaram fora das evidências.
+
+Na rodada seguinte, o titular confirmou a recuperação e o login de B, além do recebimento e uso do OTP de cadastro de A. O Supabase confirmou os dois e-mails e os dois workspaces distintos. A tinha onboarding e zero conversas na resposta da API privada. B conservava conversas preexistentes. O operador encerrou a janela de inscrição depois de preencher as duas vagas e registrou, com autorização, a declaração de elegibilidade da conta B no ambiente de teste.
+
+| Verificação real | Evidência |
+| --- | --- |
+| Sessão na API HTTPS | A requisição autenticada de A a `/api/private/workspace` retornou a conta esperada e o workspace vazio. A identidade e o conteúdo da resposta ficaram fora do registro público. |
+| Logout e revogação | O logout de A redirecionou ao login, inclusive ao reabrir `/app`. O Auth passou de uma sessão e um refresh token ativo de A para zero. B continuou com uma sessão e um refresh token ativo. |
+| OTP incorreto | O Supabase rejeitou um código de controle inválido para a confirmação de A e para a recuperação de B, com HTTP 403 e `otp_expired` nos dois casos. Nenhuma sessão foi emitida. |
+| Isolamento sob RLS | Com o papel real de execução no PostgreSQL de homologação, cada escopo viu seus registros de conversas, documentos, chunks e credenciais e retornou zero registros no escopo cruzado. Atualizações cruzadas de conversa afetaram zero linhas em ambas as direções. A transação de teste foi revertida. |
+
+Abas do mesmo perfil compartilham os cookies do mesmo hostname. Repita o ensaio completo da API e do navegador em perfis independentes. O ensaio de RLS usou valores sintéticos e não acionou o Gemini. O replay e a expiração de OTP e a expiração de sessão ainda precisam de evidência própria, além dos testes automatizados.
 
 O prazo da lista desta rodada termina em 14 de dezembro de 2026 às 10h51, no horário de Brasília. Ao terminar a rodada, suspenda novas inscrições com `enabled=false` em `contextai.signup_gate`. O [SQL de homologação](../scripts/sql/staging-signup-allowlist.sql) recebe salt e resumos por variáveis da transação. Execute-o apenas no projeto de homologação. Não publique os valores nem as identidades dos testadores.
 
@@ -134,4 +145,6 @@ O prazo da lista desta rodada termina em 14 de dezembro de 2026 às 10h51, no ho
 | A | [Aurora](../tests/fixtures/public-beta/aurora.txt) | Perguntar pelo prazo de inspeção do sensor Lume deve retornar 11 dias úteis e citar Aurora. |
 | B | [Meridiano](../tests/fixtures/public-beta/meridiano.txt) | Perguntar pelo prazo de calibração do medidor Prisma deve retornar 17 dias úteis e citar Meridiano. |
 
-Importe apenas o documento da conta correspondente. Pergunte também pelo assunto da outra conta. A resposta deve indicar falta de evidência e não deve citar o arquivo do outro workspace. Confira as chamadas de embeddings e geração nos dois projetos Gemini. Na conta B legada, confirme a declaração de elegibilidade antes de liberar a configuração de Gemini.
+Crie dois projetos Google Cloud distintos, um para A e outro para B. Em **Projects** no Google AI Studio, importe os dois projetos e confira a coluna **Billing Tier** em cada um. Mantenha **Free Tier** e deixe o faturamento desligado. Em **API Keys**, selecione o projeto correto ao gerar cada chave. Na prévia, conecte cada credencial diretamente no painel Gemini do workspace correspondente. [Criar projeto](https://console.cloud.google.com/projectcreate) · [AI Studio Projects](https://aistudio.google.com/projects) · [API Keys](https://aistudio.google.com/apikey) · [Faturamento do Gemini](https://aistudio.google.com/docs/billing)
+
+Importe somente o documento da conta correspondente. Pergunte também pelo assunto da outra conta. A resposta deve indicar falta de evidência e não deve citar o arquivo do outro workspace. Confira as chamadas de embeddings e geração nos dois projetos Gemini.
