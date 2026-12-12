@@ -1,0 +1,5 @@
+Projeto fictício Meridiano — política de calibração
+
+O prazo de calibração do medidor Prisma após a abertura do chamado é de 17 dias úteis.
+A equipe de calibração deve registrar o laudo no catálogo Horizonte, na seção Prisma.
+O controle de revisão desta política é MER-173.

@@ -21,7 +21,9 @@ export function webDemoAllowed() {
 }
 
 export function privateWebPreview() {
-  return process.env.CONTEXTAI_PRIVATE_WEB_PREVIEW === "true" && authConfig()?.byok === true;
+  if (process.env.CONTEXTAI_PRIVATE_WEB_PREVIEW !== "true") return false;
+  const env = authConfig();
+  return !!env && !env.hosted && env.byok;
 }
 
 export async function webAccess(request: Request) {

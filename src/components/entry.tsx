@@ -16,11 +16,16 @@ const authPath = (view: AuthView) => view === "confirm" ? "/auth/verify" :
   view === "recover" || view === "recovery_code" || view === "reset" ? "/auth/recovery" : "/";
 const cleanCode = (value: string) => value.replace(/[^0-9]/g, "").slice(0, otpMaxDigits);
 
-export function Entry({ enabled, initial = "login", updated = false }: { enabled: boolean; initial?: AuthView; updated?: boolean }) {
-  return <LanguageProvider><EntryContent enabled={enabled} initial={initial} updated={updated} /></LanguageProvider>;
+export function Entry({ enabled, signupOpen, hosted = false, initial = "login", updated = false }: {
+  enabled: boolean; signupOpen: boolean; hosted?: boolean; initial?: AuthView; updated?: boolean;
+}) {
+  return <LanguageProvider><EntryContent enabled={enabled} signupOpen={signupOpen} hosted={hosted}
+    initial={initial} updated={updated} /></LanguageProvider>;
 }
 
-function EntryContent({ enabled, initial, updated }: { enabled: boolean; initial: AuthView; updated: boolean }) {
+function EntryContent({ enabled, signupOpen, hosted, initial, updated }: {
+  enabled: boolean; signupOpen: boolean; hosted: boolean; initial: AuthView; updated: boolean;
+}) {
   useThemeEnvironment();
   const router = useRouter();
   const { locale, t } = useLanguage();
@@ -83,6 +88,7 @@ function EntryContent({ enabled, initial, updated }: { enabled: boolean; initial
     try {
       const { next, resendAfter } = await authRequest<{ next: AuthView | "workspace"; resendAfter?: number }>({
         action, ...(action !== "reset" && { email }), ...(typeof password === "string" && { password }),
+        ...(action === "signup" && hosted && { adult: fields?.get("adult") === "on" }),
         ...((action === "confirm" || action === "verify_recovery") && { code: otp }),
       });
       if (next === "workspace") {
@@ -117,8 +123,9 @@ function EntryContent({ enabled, initial, updated }: { enabled: boolean; initial
   const resendWait = wait?.email && wait.email !== email.trim().toLowerCase() ? 0 : remaining;
   const paused = remaining > 0 && wait?.email === undefined;
   const duration = `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}`;
+  const signupLabel = hosted ? t("Create a free account", "Criar conta gratuitamente") : t("Create an account", "Criar conta");
   const heading = {
-    login: t("Sign in", "Entrar"), signup: t("Create an account", "Criar conta"),
+    login: t("Sign in", "Entrar"), signup: signupLabel,
     confirm: t("Verify your email", "Verifique seu e-mail"),
     recover: t("Recover access", "Recuperar acesso"),
     recovery_code: t("Enter your recovery code", "Digite o código de recuperação"),
@@ -172,6 +179,11 @@ function EntryContent({ enabled, initial, updated }: { enabled: boolean; initial
             {(view === "login" || view === "signup" || view === "reset") &&
               <PasswordField label={view === "reset" ? t("New password", "Nova senha") : t("Password", "Senha")} fresh={view !== "login"}
                 showRules={error !== t("Use at least 12 characters.", "Use pelo menos 12 caracteres.")} />}
+            {hosted && view === "signup" && <label className="pilot-eligibility">
+              <input type="checkbox" name="adult" required />
+              {t("I am at least 18 years old and I am trying the professional pilot in Brazil.",
+                "Tenho pelo menos 18 anos e estou experimentando o piloto profissional no Brasil.")}
+            </label>}
             {error && <p className="import-error entry-feedback" role="alert">{error}</p>}
             {notice && <p className="connection-success entry-feedback" role="status">{notice}</p>}
             {showUpdated && <p className="connection-success entry-feedback" role="status">{t("Password updated. Sign in again.", "Senha atualizada. Entre novamente.")}</p>}
@@ -183,7 +195,8 @@ function EntryContent({ enabled, initial, updated }: { enabled: boolean; initial
           </form>
           <div className="entry-options">
             {view === "login" ? <>
-              <button type="button" className="library-link" onClick={() => navigate("signup")}>{t("Create an account", "Criar conta")}</button>
+              {signupOpen ? <button type="button" className="library-link" onClick={() => navigate("signup")}>{signupLabel}</button> :
+                <p>{t("New registration is currently unavailable.", "O cadastro de novas contas está indisponível no momento.")}</p>}
               <Link href="/auth/recovery" className="library-link">{t("Forgot your password?", "Esqueceu a senha?")}</Link>
               {unverified && <button type="button" className="library-link" onClick={() => navigate("confirm")}>{t("Continue email verification", "Continuar verificação de e-mail")}</button>}
             </> : <>
@@ -199,7 +212,8 @@ function EntryContent({ enabled, initial, updated }: { enabled: boolean; initial
         </>}
         {!dedicated && <div className="entry-demo">
           <Link href="/demo" className={`button ${enabled ? "secondary" : "primary"}`}>{t("Explore the demo", "Experimentar demonstração")}<ArrowRight size={16} aria-hidden="true" /></Link>
-          <p>{t("Explore a fictional workspace without creating an account.", "Explore um workspace fictício sem criar conta.")}</p>
+          <p>{t("Try extractive answers from fictional documents without an account or an AI key.",
+            "Experimente respostas extrativas de documentos fictícios sem conta ou chave de IA.")}</p>
         </div>}
       </section>
     </div>

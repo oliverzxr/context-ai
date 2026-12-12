@@ -890,6 +890,8 @@ button.drop-zone:hover:not([aria-disabled="true"]) { border-color: var(--accent)
 [data-density="compact"] .inbox-layout .message-head { margin-bottom: 3px; }
 [data-density="comfortable"] .message .bubble { padding-block: 10px; }
 .entry-form input { min-height: 41px; }
+.entry-form .pilot-eligibility { display: flex; align-items: start; gap: 8px; }
+.entry-form .pilot-eligibility input { min-height: 0; width: 16px; height: 16px; flex: none; accent-color: var(--accent); }
 .entry-options { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; margin-top: 12px; }
 .entry-options :is(button,a) { display: inline-flex; min-height: 32px; align-items: center; text-align: left; }
 .entry-countdown { color: var(--muted); font-size: 13px; margin-top: 7px; }

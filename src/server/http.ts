@@ -7,7 +7,7 @@ import { workspaceCookieName } from "./auth-cookies";
 import { agentAvatars, detailLevels, fallbackModes, geminiModels, replyLanguages, suggestionLimit, suggestionMaxLength, supportStatuses, tones, validSuggestions, workspaceMarks, type Message, type PlaygroundRun, type Settings, type StreamEvent, type Workspace } from "@/lib/contracts";
 import { answer } from "./answer";
 import { contextualQuery, conversationalReply, extractiveQuery, hasSecret, manipulationSignal, replyLocale, unsafePassage } from "./conversation";
-import { config, LIMITS } from "./config";
+import { config, LIMITS, matchesAccountOrigin, pilotCountryAllowed } from "./config";
 import { database, ensureAccountIsolation, scopedDatabase, type Database } from "./db";
 import { AppError, publicError } from "./errors";
 import { extract } from "./knowledge";
@@ -57,14 +57,14 @@ const webOrigin = z.string().max(255).refine(webChannel.exactWebOrigin);
 const webSettingsSchema = z.object({ enabled: z.boolean(), origins: z.array(webOrigin).max(10),
   accent: z.enum(["blue", "slate"]) }).strict().refine(({ enabled, origins }) => !enabled || origins.length > 0);
 
-export function forbidCrossOrigin(request: NextRequest) {
+export function forbidCrossOrigin(request: NextRequest, accountOrigin?: string) {
   const origin = request.headers.get("origin");
   const fetchSite = request.headers.get("sec-fetch-site");
   const { nextUrl } = request;
   const host = request.headers.get("host")?.match(loopbackHost);
-  let expectedOrigin = nextUrl.origin;
+  let expectedOrigin = accountOrigin ?? nextUrl.origin;
   // Next.js can normalize a loopback URL to localhost internally.
-  if (nextUrl.protocol === "http:" && loopbackHost.test(nextUrl.hostname) && host &&
+  if (!accountOrigin && nextUrl.protocol === "http:" && loopbackHost.test(nextUrl.hostname) && host &&
       (host[2] ?? "80") === (nextUrl.port || "80")) {
     const port = nextUrl.port ? `:${nextUrl.port}` : "";
     expectedOrigin = `http://${host[1].toLowerCase()}${port}`;
@@ -279,17 +279,18 @@ async function reindex(db: Database, workspace: string, signal: AbortSignal, acc
 }
 
 async function dispatch(request: NextRequest, path: string[]) {
-  if (request.method !== "GET") forbidCrossOrigin(request);
-  if (path[0] === "web") return dispatchWeb(request, path);
   if (path[0] === "auth" || path[0] === "private") {
     const env = requireAuthConfig();
-    const inputOrigin = request.headers.get("origin");
-    const host = request.headers.get("host") ?? request.nextUrl.host;
-    if (host !== new URL(env.origin).host || (inputOrigin && inputOrigin !== env.origin)) {
+    if (request.method !== "GET") forbidCrossOrigin(request, env.origin);
+    if (!matchesAccountOrigin(env, request.headers, request.nextUrl.host)) {
       throw new AppError(403, "account_origin_forbidden", "Open the canonical workspace URL to access your account.");
     }
     if (path.length === 1 && path[0] === "auth" && request.method === "POST") {
-      return json(await handleAccountAction(await readJson(request, accountAction)));
+      const action = await readJson(request, accountAction);
+      if (action.action === "signup" && !pilotCountryAllowed(env, request.headers)) {
+        throw new AppError(403, "auth_signup_region", "The pilot is available in Brazil.");
+      }
+      return json(await handleAccountAction(action));
     }
     const user = await measure("auth", verifiedAccount);
     const name = user.user_metadata?.display_name;
@@ -303,8 +304,12 @@ async function dispatch(request: NextRequest, path: string[]) {
     const workspace = await privateWorkspace(databaseConnection, user.id);
     const earlierScope = request.headers.get("x-contextai-cache-scope");
     if (earlierScope && earlierScope !== scopeStamp(workspace)) throw new AppError(409, "workspace_changed", "The active workspace changed. Reload before continuing.");
-    return dispatchWorkspace(request, path.slice(1), scopedDatabase(databaseConnection, workspace), workspace, env.byok, user.email, displayName);
+    const byok = env.byok && pilotCountryAllowed(env, request.headers) &&
+      (!env.hosted || user.user_metadata?.contextai_pilot_adult === true);
+    return dispatchWorkspace(request, path.slice(1), scopedDatabase(databaseConnection, workspace), workspace, byok, user.email, displayName);
   }
+  if (request.method !== "GET") forbidCrossOrigin(request);
+  if (path[0] === "web") return dispatchWeb(request, path);
   const { AI_MODE: mode } = config();
   if (mode !== "demo" && (!loopbackHost.test(request.nextUrl.hostname) || !loopbackHost.test(request.headers.get("host") ?? ""))) {
     throw new AppError(403, "local_only", "Generative workspaces are only available on a loopback address.");
@@ -375,7 +380,7 @@ async function dispatchWorkspace(request: NextRequest, path: string[], db: Datab
       return json(await webChannel.saveChannel(db, workspace, privateAccount, { ...input, origins: [...new Set(input.origins)] }));
     }
   }
-  if (accountByok === false && path[0] === "ai") {
+  if (accountByok === false && path[0] === "ai" && !(route === "ai/credential" && method === "DELETE")) {
     throw new AppError(403, "account_byok_disabled", "Gemini is unavailable for private workspaces on this instance.");
   }
   if (privateAccount && route === "profile" && method === "PATCH") {
@@ -396,7 +401,7 @@ async function dispatchWorkspace(request: NextRequest, path: string[], db: Datab
   if (route === "ai/credential" && mode === "byok") {
     if (method === "DELETE") {
       await store.chargeMutation(db, workspace, "edit", privateAccount);
-      return providerOperation(db, workspace, accountByok, async () => {
+      return providerOperation(db, workspace, privateAccount ? true : undefined, async () => {
         await credentials.removeCredential(db.query, workspace);
         return json(await credentials.connection(db.query, workspace, accountByok));
       });

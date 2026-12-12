@@ -78,6 +78,11 @@ export function ConnectionPanel({ mode, connection, update }: ConnectionProps) {
       setSuccess(t("Credential verified and saved.", "Credencial verificada e salva."));
     });
   }
+  const remove = () => void request(async () => {
+    update(await api<AiConnection>("ai/credential", "DELETE"));
+    setModel(undefined);
+    setSuccess(t("Credential removed.", "Credencial removida."));
+  });
 
   return <section className="view-panel" aria-labelledby="provider-heading">
     <div className="view-heading"><div><h2 id="provider-heading">{t("AI provider", "Provedor de IA")}</h2>
@@ -86,7 +91,11 @@ export function ConnectionPanel({ mode, connection, update }: ConnectionProps) {
     </div>
     <div className="provider-note">
       {mode === "demo" ? <p>{t("Replies quote indexed passages. The demo works without a key.", "As respostas citam passagens indexadas. A demonstração funciona sem chave.")}</p> :
-        connection.disabled ? <p>{t("Gemini access is disabled for private workspaces on this instance.", "O Gemini está desabilitado para workspaces privados nesta instância.")}</p> :
+        connection.disabled ? <>
+          <p>{t("Gemini is unavailable from this environment or location.", "O Gemini está indisponível neste ambiente ou localidade.")}</p>
+          {connection.keyConfigured && <button className="button secondary" type="button" disabled={pending} onClick={remove}>
+            {t("Remove key", "Remover chave")}</button>}
+        </> :
         !connection.unlocked ? <form className="ai-form" onSubmit={unlock}>
           <p>{t("Enter the local access token configured on this machine.", "Digite o token de acesso local configurado nesta máquina.")}</p>
           <label>{t("Local access token", "Token de acesso local")}<input type="password" autoComplete="off" maxLength={256} value={access}
@@ -101,6 +110,11 @@ export function ConnectionPanel({ mode, connection, update }: ConnectionProps) {
             {connection.checkedAt && <div><dt>{t("Verified", "Verificada")}</dt><dd>{new Date(connection.checkedAt).toLocaleString(locale)}</dd></div>}
           </dl>
           {mode === "byok" && <form className="ai-form" onSubmit={save}>
+            <p>{t("Google processes document passages, questions and relevant conversation context. Free-tier inputs and outputs may be reviewed and used to improve Google products. Only use documents you are authorized to share, with no personal, confidential or sensitive information.",
+              "O Google processa passagens de documentos, perguntas e contexto relevante da conversa. Entradas e respostas do plano gratuito podem ser revisadas e usadas para melhorar produtos do Google. Use apenas documentos que você pode compartilhar, sem informações pessoais, confidenciais ou sensíveis.")}</p>
+            <p>{t("Indexing and replies use your Gemini project quota. If billing is enabled there, usage may incur charges on your project.",
+              "A indexação e as respostas consomem a cota do seu projeto Gemini. Se o faturamento estiver ativo, o uso pode gerar cobranças no seu projeto.")}{" "}
+              <a className="library-link" href="https://aistudio.google.com/docs/terms" target="_blank" rel="noreferrer">{t("Gemini terms", "Termos do Gemini")}</a></p>
             <a className="library-link" href="https://aistudio.google.com/api-keys" target="_blank" rel="noreferrer">{t("Create a key in Google AI Studio", "Crie uma chave no Google AI Studio")} <ArrowUpRight size={14} aria-hidden="true" /></a>
             <label>{t("Gemini API key", "Chave da API Gemini")}
               <input type="password" autoComplete="off" value={key} onChange={(event) => setKey(event.target.value)}
@@ -121,11 +135,8 @@ export function ConnectionPanel({ mode, connection, update }: ConnectionProps) {
               update({ ...connection, checkedAt: result.checkedAt });
               setSuccess(t("Generation and embeddings responded.", "Geração e embeddings responderam."));
             })}>{t("Test connection", "Testar conexão")}</button>
-            {mode === "byok" && <button className="button secondary" type="button" disabled={pending} onClick={() => void request(async () => {
-              update(await api<AiConnection>("ai/credential", "DELETE"));
-              setModel(undefined);
-              setSuccess(t("Credential removed.", "Credencial removida."));
-            })}>{t("Remove key", "Remover chave")}</button>}
+            {mode === "byok" && <button className="button secondary" type="button" disabled={pending} onClick={remove}>
+              {t("Remove key", "Remover chave")}</button>}
           </div>}
         </>}
       <div className="ai-actions"><GeminiGuide /></div>

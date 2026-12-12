@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased · v1.1 Public Beta
+
+- Adds opt-in HTTPS authentication for a single canonical Vercel origin while preserving the anonymous extractive demo.
+- Adds a database-backed enrollment pause and concurrent account cap, plus configurable email budgets for the pilot.
+- Clarifies workspace-owned Gemini usage, data handling, quotas and billing in the onboarding flow.
+- Documents SMTP options, the isolated two-account verification procedure and release criteria. [Public Beta runbook](docs/public-beta.md)
+
 ## [v1.0.0](https://github.com/oliverzxr/context-ai/releases/tag/v1.0.0) · 2026-11-30
 
 A demonstração pública usa dados fictícios e respostas extrativas. Contas, BYOK e o widget generativo foram homologados privadamente. O manifesto e o lockfile receberam o número `1.0.0` na revisão documental posterior ao lançamento. O snapshot da tag conserva `0.1.0`.

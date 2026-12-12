@@ -44,6 +44,13 @@ jobs:
         run: npm test -- tests/unit/store.test.ts
         env:
           CONTEXT_TEST_DATABASE_URL: postgresql://contextai:contextai@localhost:5432/contextai
+      - name: Test concurrent pilot enrollment on native PostgreSQL
+        run: |
+          node --input-type=module -e "import { Client } from 'pg'; const db = new Client({ connectionString: process.env.CONTEXT_TEST_DATABASE_URL }); await db.connect(); try { await db.query('CREATE DATABASE contextai_signup_test'); } finally { await db.end(); }"
+          npm test -- tests/unit/signup.test.ts
+        env:
+          CONTEXT_TEST_DATABASE_URL: postgresql://contextai:contextai@localhost:5432/contextai
+          CONTEXT_SIGNUP_TEST_DATABASE_URL: postgresql://contextai:contextai@localhost:5432/contextai_signup_test
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e

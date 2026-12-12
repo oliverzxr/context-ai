@@ -1,0 +1,5 @@
+Projeto fictício Aurora — política de manutenção
+
+O prazo de inspeção do sensor Lume após a abertura do chamado é de 11 dias úteis.
+A equipe de manutenção deve registrar o laudo no catálogo Neblina, na seção Lume.
+O controle de revisão desta política é AUR-117.

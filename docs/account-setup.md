@@ -1,6 +1,6 @@
 # Configurar contas e BYOK
 
-[README em português](../README.md) · [English README](../README.en.md)
+[README em português](../README.md) · [English README](../README.en.md) · [Homologação HTTPS da Public Beta](public-beta.md)
 
 ## Homologação local isolada
 
@@ -57,7 +57,7 @@ npm run start:staging -- --build && npm run start:staging
 Os passos a seguir descrevem as variáveis internas da aplicação e a configuração para outras instalações. O comando local acima mapeia essas variáveis no processo de homologação.
 
 1. Para validar a candidata, use um projeto Supabase Free separado da demonstração publicada. Em **Authentication → Sign In / Providers → Email**, habilite cadastro com e-mail e senha e ative **Confirm email**. Mantenha a instância em homologação até concluir os testes de entrega.
-2. Em **Authentication → URL Configuration**, configure **Site URL** com a origem local em teste, por exemplo `http://localhost:3220`. Use a mesma origem sem barra final em `CONTEXTAI_AUTH_ORIGIN`. Nesta candidata, as APIs de conta só são habilitadas em loopback e permanecem desativadas na Vercel.
+2. Em **Authentication → URL Configuration**, configure **Site URL** com a origem local em teste, por exemplo `http://localhost:3220`. Use a mesma origem sem barra final em `CONTEXTAI_AUTH_ORIGIN`. O modo local só aceita loopback. O modo hospedado tem opt-ins, HTTPS e uma configuração de homologação própria. [Public Beta](public-beta.md)
 3. Em **Authentication → Email Templates**, inclua o código `{{ .Token }}` nos templates **Confirm signup** e **Reset password**. Peça ao destinatário que cole o código na aplicação. Para o ambiente de homologação, habilite a confirmação e valide que um código usado ou expirado é recusado.
 
    ```html
@@ -89,4 +89,4 @@ A demonstração publicada usa `PUBLIC_DEMO=true` e mantém contas e BYOK desati
 
 ## Antes de abrir ao público
 
-Execute o CI com PostgreSQL e pgvector nativos, verifique entrega de e-mails, teste o ciclo de sessão com HTTPS e valide acesso cruzado em homologação. Revise os limites de e-mail e o abuso de cadastro antes de permitir acesso externo. Confirme os cenários de exclusão, inclusive falha temporária do Supabase após o apagamento local. O runbook da release registra os critérios completos. [Candidata v1.0.0](release-v1.md)
+Execute o CI com PostgreSQL e pgvector nativos, verifique entrega de e-mails, teste o ciclo de sessão com HTTPS e valide acesso cruzado em homologação. Revise os limites de e-mail e o abuso de cadastro antes de permitir acesso externo. Confirme os cenários de exclusão, inclusive falha temporária do Supabase após o apagamento local. [Critérios da Public Beta](public-beta.md) · [Histórico da v1.0.0](release-v1.md)

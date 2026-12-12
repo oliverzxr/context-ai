@@ -1,10 +1,11 @@
 import { Entry } from "@/components/entry";
-import { authConfig } from "@/server/config";
+import { pageAccountAccess } from "@/server/auth";
 import { redirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 
-export default function VerifyPage() {
-  if (!authConfig()) redirect("/");
-  return <Entry enabled initial="confirm" />;
+export default async function VerifyPage() {
+  const access = await pageAccountAccess();
+  if (!access.enabled) redirect("/");
+  return <Entry {...access} initial="confirm" />;
 }

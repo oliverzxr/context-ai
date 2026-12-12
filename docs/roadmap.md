@@ -1,6 +1,6 @@
 # Roadmap do ContextAI
 
-[Português](#convenções) · [English summary](#english-summary) · [Critérios da v1.0](release-v1.md)
+[Português](#convenções) · [English summary](#english-summary) · [Critérios da v1.0](release-v1.md) · [Public Beta](public-beta.md)
 
 ## Convenções
 
@@ -25,6 +25,12 @@ A v1.0 mantém demonstração extrativa, importação de documentos, citações,
 | Plataforma e exportação | P2 · alta | Evoluir o contrato HTTP documentado, exportar relatórios, publicar webhooks assinados e avaliar integrações externas e canais como WhatsApp e Telegram. | Escopos de acesso, auditoria, privacidade e documentação versionada. | Exportação respeita escopo e filtros. Webhooks têm assinatura e repetição idempotente. Cada canal exige decisão de custo, segurança e política externa. |
 | Provedores e configuração | P2 · alta | Ampliar opções do agente, testar novos modelos e provedores e avaliar fallback entre modelos. | Avaliação sistemática, consentimento e limites por credencial, estratégia de embeddings. | Cada modelo tem matriz de compatibilidade e avaliação comparável. Encaminhamento a outro provedor depende de autorização e orçamento explícitos. |
 
+## v1.1 Public Beta
+
+A candidata implementa Auth hospedado com uma origem HTTPS explícita, cadastro suspensível com teto atômico, cotas de e-mail e entrada separada para a demonstração. Reaproveita o BYOK e os workspaces individuais. CI e prévia HTTPS protegida foram validados, com cadastro fechado. A homologação ainda exige SMTP externo validado, duas contas e dois projetos Gemini independentes, além de verificação de sessão, isolamento e exclusão. A abertura do widget generativo fica para uma decisão posterior. [Runbook e critérios de publicação](public-beta.md)
+
 ## English summary
 
 P0 covers HTTPS security, tenant isolation, credential handling, abuse limits, data lifecycle and operational recovery. Each gated capability has its own release decision. P1 covers measured sync improvements, document organization, repeatable RAG evaluation and event-backed support analytics. P2 covers satisfaction surveys, identity assets, team workflows, incremental indexing, reports, signed webhooks and additional channels or model providers. Dependencies, relative complexity and acceptance criteria for each milestone are listed above.
+
+The v1.1 candidate adds opt-in HTTPS Auth, a pause and atomic enrollment cap, email budgets and separate demo entry. Release depends on validated external SMTP and an isolated HTTPS test with two accounts and two independent Gemini projects. [Pilot runbook](public-beta.md)

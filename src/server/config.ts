@@ -47,26 +47,50 @@ const authEnv = z.object({
   SUPABASE_SECRET_KEY: z.string().min(20),
   CONTEXTAI_AUTH_ORIGIN: z.url(),
   CONTEXTAI_AUTH_EMAIL_COOLDOWN_SECONDS: z.coerce.number().int().min(60).max(900).default(60),
+  CONTEXTAI_AUTH_EMAILS_PER_HOUR: z.coerce.number().int().min(2).max(96).optional(),
+  CONTEXTAI_AUTH_EMAILS_PER_DAY: z.coerce.number().int().min(2).max(2304).optional(),
 });
 
+const isLoopback = (url: URL) => ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+
 export function authConfig() {
-  if (process.env.CONTEXTAI_AUTH_ENABLED !== "true" || process.env.VERCEL === "1") return null;
+  const hosted = process.env.VERCEL === "1";
+  if (process.env.CONTEXTAI_AUTH_ENABLED !== "true" || (hosted && process.env.CONTEXTAI_HOSTED_AUTH !== "true")) return null;
+  if (hosted && !process.env.DATABASE_URL) return null;
   const result = authEnv.safeParse(process.env);
   if (!result.success) return null;
   const auth = result.data;
   const origin = new URL(auth.CONTEXTAI_AUTH_ORIGIN);
-  for (const url of [origin, new URL(auth.SUPABASE_URL)]) {
-    if (url.protocol !== "https:" && (url.protocol !== "http:" ||
-      !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))) {
-      return null;
-    }
-  }
+  const supabase = new URL(auth.SUPABASE_URL);
+  if (origin.origin !== auth.CONTEXTAI_AUTH_ORIGIN ||
+    (supabase.protocol !== "https:" && (supabase.protocol !== "http:" || !isLoopback(supabase)))) return null;
   const env = config();
-  if (origin.origin !== auth.CONTEXTAI_AUTH_ORIGIN || !["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname) ||
+  if (hosted) {
+    const project = /^([a-z0-9]+)\.supabase\.co$/.exec(supabase.hostname)?.[1];
+    const db = env.DATABASE_URL && new URL(env.DATABASE_URL);
+    if (origin.protocol !== "https:" || isLoopback(origin) || !project ||
+      supabase.protocol !== "https:" || supabase.origin !== auth.SUPABASE_URL ||
+      !process.env.DATABASE_URL || !db || !db.hostname.endsWith(".pooler.supabase.com") ||
+      db.port !== "6543" || db.username !== `postgres.${project}` ||
+      !auth.CONTEXTAI_AUTH_EMAILS_PER_HOUR || !auth.CONTEXTAI_AUTH_EMAILS_PER_DAY ||
+      auth.CONTEXTAI_AUTH_EMAILS_PER_DAY < auth.CONTEXTAI_AUTH_EMAILS_PER_HOUR) return null;
+  } else if (!isLoopback(origin) || (origin.protocol !== "http:" && origin.protocol !== "https:") ||
     (origin.protocol === "https:" && !env.DATABASE_URL)) return null;
   const byok = process.env.CONTEXTAI_ACCOUNT_BYOK === "true";
   return { ...auth, byok: byok && /^[A-Za-z0-9_-]{43}$/.test(env.CONTEXTAI_KEY_ENCRYPTION_KEY ?? ""),
-    origin: origin.origin, secure: origin.protocol === "https:" };
+    hosted, origin: origin.origin, secure: origin.protocol === "https:" };
+}
+
+export type AccountConfig = NonNullable<ReturnType<typeof authConfig>>;
+
+export function matchesAccountOrigin(env: AccountConfig, headers: Pick<Headers, "get">, fallbackHost?: string) {
+  const origin = headers.get("origin");
+  return (headers.get("host") ?? fallbackHost) === new URL(env.origin).host &&
+    (!origin || origin === env.origin) && (!env.hosted || headers.get("x-forwarded-proto") === "https");
+}
+
+export function pilotCountryAllowed(env: AccountConfig, headers: Pick<Headers, "get">) {
+  return !env.hosted || headers.get("x-vercel-ip-country") === "BR";
 }
 
 export const LIMITS = {

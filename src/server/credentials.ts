@@ -88,7 +88,7 @@ export async function markConnectionChecked(query: Query, workspace: string, che
 export async function connection(query: Query, workspace: string, accountByok?: boolean): Promise<AiConnection> {
   const env = config();
   if (accountByok !== undefined) {
-    const row = accountByok ? await credential(query, workspace) : undefined;
+    const row = await credential(query, workspace);
     return { unlocked: true, disabled: !accountByok, keyConfigured: !!row, credentialHint: row?.keyHint ?? null,
       generationModel: row?.generationModel ?? null, embeddingModel: fixedByokEmbedding, checkedAt: row?.checkedAt ?? null };
   }
